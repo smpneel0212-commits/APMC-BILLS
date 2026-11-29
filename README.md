@@ -1,0 +1,35 @@
+# APMC Billing Portal — Sedam, Karnataka
+
+A clean, responsive, pure client-side web application (`index.html`, `style.css`, `script.js`) for agricultural commodity billing under **two APMC firms** in Sedam, Karnataka.
+
+## Live App (GitHub Pages)
+
+- **Repository:** https://github.com/smpneel0212-commits/APMC-BILLS
+- **Live GitHub Pages URL:** https://smpneel0212-commits.github.io/APMC-BILLS/
+
+## Features
+
+1. **Dual-Firm Support & Settings**
+   - Instant top-bar Firm Switcher between **M/S. M.C. PATIL TRADERS** and **M/S. PATIL & COMPANY**.
+   - Editable Firm Settings modal (Shop No., Address, GSTIN, State Code, Cell/Phone, Bank Details, and per-firm/per-type bill counters) persisted in `localStorage`.
+   - Separate auto-incrementing Bill Numbers per Firm and per Bill Type (`Tax-Paid` and `Unpaid`).
+
+2. **Tax-Paid Bill (Trader-to-Trader Resale)**
+   - Complete physical bill fields: Buyer (`M/s.`, Place, GSTIN), Sales Through Broker, Lorry & Transport details, dynamic commodity line items (`Sl.No.`, `Name of the Commodity`, `Bags`, `Net Qty (Qntl)`, `Rate per Qntl`, `Value of Goods`), Lorry Freight box, Charges & Grand Total, Indian Rupees-in-words, Bank Details, Terms & Conditions (`E. & O.E.`), and Signatures.
+
+3. **Unpaid Bill (Farmer Produce Sale)**
+   - Farmer-wise breakdown (`Farmer Name` column supporting multiple farmers' lots on one bill).
+   - Mandatory APMC calculations on Value of Goods:
+     - **APMC Trader Commission (2.00%)** = `Subtotal × 0.02`
+     - **APMC Tax / Market Fee (0.60%)** = `Subtotal × 0.006`
+     - `Grand Total = Value of Goods + 2.00% Commission + 0.60% APMC Tax + Optional Additions − Less`
+
+4. **Ledger, Reporting & A4 Printing**
+   - Live KPI cards (Total Bills, Tax-Paid Sales, Unpaid Sales, 2.00% Trader Commission Earned, 0.60% APMC Tax Payable).
+   - Filter by Firm, Bill Type, Date Range, and Search (Bill No., Buyer, Farmer, Commodity).
+   - Dedicated `@media print` A4 invoice preview and PDF export (`window.print()`).
+   - Filtered CSV ledger export and full JSON Backup / Restore.
+
+## Local Usage
+
+Open `index.html` directly in any modern browser or serve via any static file server. No build tools or backend required.

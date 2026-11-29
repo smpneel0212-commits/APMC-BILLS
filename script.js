@@ -1,0 +1,1868 @@
+/* ==========================================================================
+   APMC Billing Portal — Sedam, Karnataka
+   Pure Client-Side Logic: Dual-Firm State, Billing Formulas, Indian Words,
+   localStorage Persistence, Search/Filters, A4 Invoice, CSV/JSON Export
+   ========================================================================== */
+
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'apmc_billing_portal_v1';
+  const DEFAULT_COMMODITIES = [
+    'Tur (Pigeon Pea)',
+    'Moong',
+    'Urad',
+    'Chana (Bengal Gram)',
+    'Soyabean'
+  ];
+
+  const DEFAULT_FIRMS = {
+    firm1: {
+      id: 'firm1',
+      name: 'M/S. M.C. PATIL TRADERS',
+      tagline: 'GENERAL MERCHANTS & COMMISSION AGENTS',
+      address: 'Shop No. 75, APMC Yard, Lal Bahadur Shastri Gunj, SEDAM-585222 - Dist. Kalaburagi',
+      gstin: '29BEQPP6717J1ZO',
+      stateCode: '29',
+      cell: '8121301555',
+      jurisdiction: 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM',
+      bankName: 'SBI Bank, Sedam Branch',
+      ifsc: 'SBIN0020235',
+      accountNo: '40416759480',
+      nextTaxPaidNo: 19,
+      nextUnpaidNo: 1
+    },
+    firm2: {
+      id: 'firm2',
+      name: 'M/S. PATIL & COMPANY',
+      tagline: 'GENERAL MERCHANT & COMMISSION AGENT',
+      address: 'APMC Yard, Lal Bahadur Shastri Gunj, SEDAM-585222 - Dist. Kalaburagi',
+      gstin: '29AAGFS04383122',
+      stateCode: '29',
+      cell: '',
+      jurisdiction: 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM',
+      bankName: '',
+      ifsc: '',
+      accountNo: '',
+      nextTaxPaidNo: 1,
+      nextUnpaidNo: 1
+    }
+  };
+
+  /* ------------------------------------------------------------------------
+     Application State
+     ------------------------------------------------------------------------ */
+  let state = {
+    activeFirmId: 'firm1',
+    firms: cloneDefaults(),
+    bills: []
+  };
+
+  let currentBillType = 'tax_paid'; // 'tax_paid' | 'unpaid'
+  let editingBillId = null;
+  let billNoManuallyEdited = false;
+  let freightTotalManuallyEdited = false;
+  let settingsFirmId = 'firm1';
+  let pendingConfirmAction = null;
+  let formItems = [];
+
+  /* ------------------------------------------------------------------------
+     Utility & Formatting Helpers
+     ------------------------------------------------------------------------ */
+  function cloneDefaults() {
+    return JSON.parse(JSON.stringify(DEFAULT_FIRMS));
+  }
+
+  function round2(num) {
+    if (!Number.isFinite(num)) return 0;
+    return Math.round((num + Math.sign(num) * 1e-9) * 100) / 100;
+  }
+
+  function round3(num) {
+    if (!Number.isFinite(num)) return 0;
+    return Math.round((num + Math.sign(num) * 1e-9) * 1000) / 1000;
+  }
+
+  function parseNum(val) {
+    const n = parseFloat(val);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function formatINR(num) {
+    const val = round2(parseNum(num));
+    const formatted = new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(Math.abs(val));
+    return (val < 0 ? '-₹' : '₹') + formatted;
+  }
+
+  function formatQty(num) {
+    const val = round3(parseNum(num));
+    const str = val.toFixed(3);
+    return str.endsWith('0') ? val.toFixed(2) : str;
+  }
+
+  function formatBags(num) {
+    const val = round2(parseNum(num));
+    return Number.isInteger(val) ? String(val) : val.toFixed(2);
+  }
+
+  function getTodayISO() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatDateDDMMYYYY(iso) {
+    if (!iso || typeof iso !== 'string') return '';
+    const parts = iso.split('-');
+    if (parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  function escapeHTML(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatForSignature(firmName) {
+    const cleaned = String(firmName || '').trim().replace(/^M\/S\.?\s*/i, '');
+    return `For : M/s. ${cleaned || firmName}`;
+  }
+
+  function createRowId() {
+    return 'row_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function createEmptyItem() {
+    return {
+      id: createRowId(),
+      commodity: '',
+      farmerName: '',
+      bags: '',
+      netQty: '',
+      rate: ''
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     Indian Rupees-in-Words Converter
+     ------------------------------------------------------------------------ */
+  const ONES = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+    'Seventeen', 'Eighteen', 'Nineteen'
+  ];
+  const TENS = [
+    '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'
+  ];
+
+  function convertBelowThousand(n) {
+    const parts = [];
+    const hundreds = Math.floor(n / 100);
+    const rem = n % 100;
+    if (hundreds > 0) {
+      parts.push(`${ONES[hundreds]} Hundred`);
+    }
+    if (rem > 0) {
+      if (rem < 20) {
+        parts.push(ONES[rem]);
+      } else {
+        const tensWord = TENS[Math.floor(rem / 10)];
+        const onesWord = ONES[rem % 10];
+        parts.push(onesWord ? `${tensWord} ${onesWord}` : tensWord);
+      }
+    }
+    return parts.join(' ');
+  }
+
+  function convertIndianInteger(num) {
+    if (num === 0) return '';
+    const parts = [];
+    let n = num;
+
+    const crore = Math.floor(n / 10000000);
+    if (crore > 0) {
+      parts.push(`${convertIndianInteger(crore)} Crore`);
+      n %= 10000000;
+    }
+
+    const lakh = Math.floor(n / 100000);
+    if (lakh > 0) {
+      parts.push(`${convertBelowThousand(lakh)} Lakh`);
+      n %= 100000;
+    }
+
+    const thousand = Math.floor(n / 1000);
+    if (thousand > 0) {
+      parts.push(`${convertBelowThousand(thousand)} Thousand`);
+      n %= 1000;
+    }
+
+    if (n > 0) {
+      parts.push(convertBelowThousand(n));
+    }
+
+    return parts.join(' ');
+  }
+
+  function numberToIndianRupeesWords(amount) {
+    const val = round2(parseNum(amount));
+    if (val === 0) return 'Zero Rupees Only';
+
+    const prefix = val < 0 ? 'Minus ' : '';
+    const totalPaise = Math.round(Math.abs(val) * 100);
+    const rupees = Math.floor(totalPaise / 100);
+    const paise = totalPaise % 100;
+
+    const rupeeText = rupees === 0
+      ? 'Zero Rupees'
+      : `${convertIndianInteger(rupees)} ${rupees === 1 ? 'Rupee' : 'Rupees'}`;
+
+    if (paise > 0) {
+      const paiseText = `${convertBelowThousand(paise)} ${paise === 1 ? 'Paisa' : 'Paise'}`;
+      return `${prefix}${rupeeText} and ${paiseText} Only`;
+    }
+    return `${prefix}${rupeeText} Only`;
+  }
+
+  /* ------------------------------------------------------------------------
+     Core Billing Formulas
+     ------------------------------------------------------------------------ */
+  function computeBillTotals(draft) {
+    const isUnpaid = draft.billType === 'unpaid';
+    let totalBags = 0;
+    let totalQty = 0;
+    let subtotal = 0;
+
+    const computedItems = (draft.items || []).map((item) => {
+      const bags = Math.max(0, parseNum(item.bags));
+      const netQty = Math.max(0, parseNum(item.netQty));
+      const rate = Math.max(0, parseNum(item.rate));
+      const value = round2(netQty * rate);
+
+      totalBags += bags;
+      totalQty += netQty;
+      subtotal = round2(subtotal + value);
+
+      return {
+        commodity: String(item.commodity || '').trim(),
+        farmerName: String(item.farmerName || '').trim(),
+        bags,
+        netQty,
+        rate,
+        value
+      };
+    });
+
+    totalBags = round2(totalBags);
+    totalQty = round3(totalQty);
+
+    const commission = isUnpaid ? round2(subtotal * 0.02) : 0;
+    const apmcTax = isUnpaid ? round2(subtotal * 0.006) : 0;
+
+    const freightPerQntl = Math.max(0, parseNum(draft.freightPerQntl));
+    const freightAdvance = Math.max(0, parseNum(draft.freightAdvance));
+    const freightTotal = draft.freightManual
+      ? round2(Math.max(0, parseNum(draft.freightTotal)))
+      : round2(totalQty * freightPerQntl);
+    const freightBalance = round2(freightTotal - freightAdvance);
+
+    const addLorryAdv = Math.max(0, parseNum(draft.addLorryAdv));
+    const phonePostage = Math.max(0, parseNum(draft.phonePostage));
+    const others = Math.max(0, parseNum(draft.others));
+    const less = Math.max(0, parseNum(draft.less));
+
+    const preLessTotal = round2(subtotal + commission + apmcTax + addLorryAdv + phonePostage + others);
+    const grandTotal = round2(preLessTotal - less);
+    const amountInWords = numberToIndianRupeesWords(grandTotal);
+
+    return {
+      computedItems,
+      totalBags,
+      totalQty,
+      subtotal,
+      commission,
+      apmcTax,
+      freightPerQntl,
+      freightTotal,
+      freightAdvance,
+      freightBalance,
+      addLorryAdv,
+      phonePostage,
+      others,
+      preLessTotal,
+      less,
+      grandTotal,
+      amountInWords
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     localStorage Persistence
+     ------------------------------------------------------------------------ */
+  function mergeFirm(defaults, stored) {
+    if (!stored || typeof stored !== 'object') return { ...defaults };
+    return {
+      ...defaults,
+      ...stored,
+      id: defaults.id,
+      nextTaxPaidNo: Math.max(1, parseInt(stored.nextTaxPaidNo, 10) || defaults.nextTaxPaidNo),
+      nextUnpaidNo: Math.max(1, parseInt(stored.nextUnpaidNo, 10) || defaults.nextUnpaidNo)
+    };
+  }
+
+  function loadState() {
+    const fallbackFirms = cloneDefaults();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        state = { activeFirmId: 'firm1', firms: fallbackFirms, bills: [] };
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      state = {
+        activeFirmId: parsed.activeFirmId === 'firm2' ? 'firm2' : 'firm1',
+        firms: {
+          firm1: mergeFirm(fallbackFirms.firm1, parsed.firms && parsed.firms.firm1),
+          firm2: mergeFirm(fallbackFirms.firm2, parsed.firms && parsed.firms.firm2)
+        },
+        bills: Array.isArray(parsed.bills) ? parsed.bills : []
+      };
+    } catch (err) {
+      state = { activeFirmId: 'firm1', firms: fallbackFirms, bills: [] };
+      showToast('Could not read saved browser storage; using fresh session.', true);
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (err) {
+      showToast('Storage save failed (browser storage full or restricted). Export JSON backup.', true);
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     DOM References
+     ------------------------------------------------------------------------ */
+  const els = {
+    switchFirm1: document.getElementById('switch-firm1'),
+    switchFirm2: document.getElementById('switch-firm2'),
+    switchFirm1Name: document.getElementById('switch-firm1-name'),
+    switchFirm1Gstin: document.getElementById('switch-firm1-gstin'),
+    switchFirm2Name: document.getElementById('switch-firm2-name'),
+    switchFirm2Gstin: document.getElementById('switch-firm2-gstin'),
+
+    tabNewBill: document.getElementById('tab-new-bill'),
+    tabLedger: document.getElementById('tab-ledger'),
+    panelNewBill: document.getElementById('panel-new-bill'),
+    panelLedger: document.getElementById('panel-ledger'),
+    ledgerCountBadge: document.getElementById('ledger-count-badge'),
+
+    editModeBanner: document.getElementById('edit-mode-banner'),
+    editBannerLabel: document.getElementById('edit-banner-label'),
+    btnCancelEdit: document.getElementById('btn-cancel-edit'),
+
+    activeFirmBadge: document.getElementById('active-firm-badge'),
+    bannerFirmName: document.getElementById('banner-firm-name'),
+    bannerFirmTagline: document.getElementById('banner-firm-tagline'),
+    bannerFirmMeta: document.getElementById('banner-firm-meta'),
+    bannerFirmJurisdiction: document.getElementById('banner-firm-jurisdiction'),
+
+    btnTypeTaxPaid: document.getElementById('btn-type-tax-paid'),
+    btnTypeUnpaid: document.getElementById('btn-type-unpaid'),
+    formTypePill: document.getElementById('form-type-pill'),
+
+    billForm: document.getElementById('bill-form'),
+    billNo: document.getElementById('bill-no'),
+    billNoHint: document.getElementById('bill-no-hint'),
+    billDate: document.getElementById('bill-date'),
+    buyerName: document.getElementById('buyer-name'),
+    buyerPlace: document.getElementById('buyer-place'),
+    buyerGstin: document.getElementById('buyer-gstin'),
+    brokerName: document.getElementById('broker-name'),
+    lorryNo: document.getElementById('lorry-no'),
+    transportName: document.getElementById('transport-name'),
+    lorryOwner: document.getElementById('lorry-owner'),
+    engineNo: document.getElementById('engine-no'),
+    chassisNo: document.getElementById('chassis-no'),
+    destination: document.getElementById('destination'),
+
+    itemsSectionTitle: document.getElementById('items-section-title'),
+    itemsSectionSubtitle: document.getElementById('items-section-subtitle'),
+    btnAddRow: document.getElementById('btn-add-row'),
+    itemsThead: document.getElementById('items-thead'),
+    itemsTbody: document.getElementById('items-tbody'),
+    itemsTfoot: document.getElementById('items-tfoot'),
+
+    freightPerQntl: document.getElementById('freight-per-qntl'),
+    freightTotal: document.getElementById('freight-total'),
+    freightModeHint: document.getElementById('freight-mode-hint'),
+    freightAdvance: document.getElementById('freight-advance'),
+    freightBalance: document.getElementById('freight-balance'),
+    driverName: document.getElementById('driver-name'),
+
+    calcSubtotal: document.getElementById('calc-subtotal'),
+    unpaidChargesRows: document.getElementById('unpaid-charges-rows'),
+    calcCommission: document.getElementById('calc-commission'),
+    calcApmcTax: document.getElementById('calc-apmc-tax'),
+    chargeLorryAdv: document.getElementById('charge-lorry-adv'),
+    btnSyncLorryAdv: document.getElementById('btn-sync-lorry-adv'),
+    chargePhonePostage: document.getElementById('charge-phone-postage'),
+    chargeOthers: document.getElementById('charge-others'),
+    calcPreLessTotal: document.getElementById('calc-pre-less-total'),
+    chargeLess: document.getElementById('charge-less'),
+    calcGrandTotal: document.getElementById('calc-grand-total'),
+    calcAmountWords: document.getElementById('calc-amount-words'),
+
+    btnResetForm: document.getElementById('btn-reset-form'),
+    btnPreviewDraft: document.getElementById('btn-preview-draft'),
+    btnSaveBill: document.getElementById('btn-save-bill'),
+    btnSavePrint: document.getElementById('btn-save-print'),
+
+    kpiTotalBills: document.getElementById('kpi-total-bills'),
+    kpiBillsBreakdown: document.getElementById('kpi-bills-breakdown'),
+    kpiTaxpaidValue: document.getElementById('kpi-taxpaid-value'),
+    kpiTaxpaidSub: document.getElementById('kpi-taxpaid-sub'),
+    kpiUnpaidValue: document.getElementById('kpi-unpaid-value'),
+    kpiUnpaidSub: document.getElementById('kpi-unpaid-sub'),
+    kpiCommissionTotal: document.getElementById('kpi-commission-total'),
+    kpiApmcTaxTotal: document.getElementById('kpi-apmc-tax-total'),
+
+    filterFirm: document.getElementById('filter-firm'),
+    filterType: document.getElementById('filter-type'),
+    filterSearch: document.getElementById('filter-search'),
+    filterFrom: document.getElementById('filter-from'),
+    filterTo: document.getElementById('filter-to'),
+    btnClearFilters: document.getElementById('btn-clear-filters'),
+    btnExportCsv: document.getElementById('btn-export-csv'),
+    btnBackupJson: document.getElementById('btn-backup-json'),
+    btnRestoreJsonTrigger: document.getElementById('btn-restore-json-trigger'),
+    restoreJsonInput: document.getElementById('restore-json-input'),
+    ledgerTbody: document.getElementById('ledger-tbody'),
+    ledgerEmptyState: document.getElementById('ledger-empty-state'),
+
+    buyerSuggestions: document.getElementById('buyer-suggestions'),
+    commoditySuggestions: document.getElementById('commodity-suggestions'),
+    farmerSuggestions: document.getElementById('farmer-suggestions'),
+
+    modalFirmSettings: document.getElementById('modal-firm-settings'),
+    btnOpenFirmSettings: document.getElementById('btn-open-firm-settings'),
+    settingsTabFirm1: document.getElementById('settings-tab-firm1'),
+    settingsTabFirm2: document.getElementById('settings-tab-firm2'),
+    firmSettingsForm: document.getElementById('firm-settings-form'),
+    cfgFirmName: document.getElementById('cfg-firm-name'),
+    cfgFirmTagline: document.getElementById('cfg-firm-tagline'),
+    cfgFirmAddress: document.getElementById('cfg-firm-address'),
+    cfgFirmGstin: document.getElementById('cfg-firm-gstin'),
+    cfgFirmStateCode: document.getElementById('cfg-firm-state-code'),
+    cfgFirmCell: document.getElementById('cfg-firm-cell'),
+    cfgFirmJurisdiction: document.getElementById('cfg-firm-jurisdiction'),
+    cfgFirmBank: document.getElementById('cfg-firm-bank'),
+    cfgFirmIfsc: document.getElementById('cfg-firm-ifsc'),
+    cfgFirmAccount: document.getElementById('cfg-firm-account'),
+    cfgNextTaxPaid: document.getElementById('cfg-next-tax-paid'),
+    cfgNextUnpaid: document.getElementById('cfg-next-unpaid'),
+    btnResetFirmDefaults: document.getElementById('btn-reset-firm-defaults'),
+
+    modalPrintPreview: document.getElementById('modal-print-preview'),
+    printPreviewTitle: document.getElementById('print-preview-title'),
+    printPreviewSubtitle: document.getElementById('print-preview-subtitle'),
+    btnDoPrint: document.getElementById('btn-do-print'),
+    a4Sheet: document.getElementById('a4-sheet'),
+
+    modalConfirm: document.getElementById('modal-confirm'),
+    confirmModalTitle: document.getElementById('confirm-modal-title'),
+    confirmModalMessage: document.getElementById('confirm-modal-message'),
+    btnConfirmProceed: document.getElementById('btn-confirm-proceed'),
+
+    toastContainer: document.getElementById('toast-container')
+  };
+
+  /* ------------------------------------------------------------------------
+     Toast & Modal Helpers
+     ------------------------------------------------------------------------ */
+  function showToast(message, isError = false) {
+    const toast = document.createElement('div');
+    toast.className = isError ? 'toast toast-error' : 'toast';
+    toast.textContent = message;
+    els.toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.remove();
+    }, 3600);
+  }
+
+  function openModal(id) {
+    const modal = document.getElementById(id);
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeModal(id) {
+    const modal = document.getElementById(id);
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function askInPageConfirm({ title, message, confirmText = 'Confirm', danger = true, onConfirm }) {
+    els.confirmModalTitle.textContent = title;
+    els.confirmModalMessage.textContent = message;
+    els.btnConfirmProceed.textContent = confirmText;
+    els.btnConfirmProceed.className = danger ? 'btn btn-danger' : 'btn btn-primary';
+    pendingConfirmAction = onConfirm;
+    openModal('modal-confirm');
+  }
+
+  /* ------------------------------------------------------------------------
+     Firm Display & Switching
+     ------------------------------------------------------------------------ */
+  function getActiveFirm() {
+    return state.firms[state.activeFirmId] || state.firms.firm1;
+  }
+
+  function getNextBillNo(firmId, billType) {
+    const firm = state.firms[firmId] || state.firms.firm1;
+    return billType === 'unpaid' ? firm.nextUnpaidNo : firm.nextTaxPaidNo;
+  }
+
+  function renderFirmUI() {
+    const f1 = state.firms.firm1;
+    const f2 = state.firms.firm2;
+    const active = getActiveFirm();
+
+    document.body.dataset.activeFirm = active.id;
+
+    els.switchFirm1.classList.toggle('active', active.id === 'firm1');
+    els.switchFirm2.classList.toggle('active', active.id === 'firm2');
+
+    els.switchFirm1Name.textContent = f1.name;
+    els.switchFirm1Gstin.textContent = `GSTIN: ${f1.gstin || 'Not Set'}`;
+    els.switchFirm2Name.textContent = f2.name;
+    els.switchFirm2Gstin.textContent = `GSTIN: ${f2.gstin || 'Not Set'}`;
+
+    els.activeFirmBadge.textContent = active.id === 'firm1' ? 'Firm 1 Active' : 'Firm 2 Active';
+    els.bannerFirmName.textContent = active.name;
+    els.bannerFirmTagline.textContent = active.tagline;
+    els.bannerFirmJurisdiction.textContent = active.jurisdiction;
+
+    const metaParts = [
+      active.address,
+      `GSTIN: ${active.gstin || 'Not Set'}`,
+      `State Code: ${active.stateCode || '29'}`,
+      active.cell ? `Cell: ${active.cell}` : 'Cell: Set in Firm Settings'
+    ].filter(Boolean);
+    els.bannerFirmMeta.textContent = metaParts.join(' · ');
+
+    // Keep Ledger Firm Filter options synced with edited firm names
+    const opt1 = els.filterFirm.querySelector('option[value="firm1"]');
+    const opt2 = els.filterFirm.querySelector('option[value="firm2"]');
+    if (opt1) opt1.textContent = f1.name;
+    if (opt2) opt2.textContent = f2.name;
+
+    els.settingsTabFirm1.textContent = `Firm 1: ${f1.name}`;
+    els.settingsTabFirm2.textContent = `Firm 2: ${f2.name}`;
+
+    updateBillNoDisplay();
+  }
+
+  function switchActiveFirm(firmId) {
+    if (firmId !== 'firm1' && firmId !== 'firm2') return;
+    if (state.activeFirmId === firmId) return;
+
+    state.activeFirmId = firmId;
+    saveState();
+
+    if (!editingBillId && !billNoManuallyEdited) {
+      els.billNo.value = String(getNextBillNo(firmId, currentBillType));
+    }
+    renderFirmUI();
+
+    // Sync Ledger firm filter if currently viewing Ledger
+    if (els.panelLedger.classList.contains('active')) {
+      els.filterFirm.value = firmId;
+      renderLedger();
+    }
+  }
+
+  function updateBillNoDisplay() {
+    const nextNo = getNextBillNo(state.activeFirmId, currentBillType);
+    els.billNoHint.textContent = `Next auto: #${nextNo}`;
+    if (!editingBillId && !billNoManuallyEdited) {
+      els.billNo.value = String(nextNo);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Tab Navigation
+     ------------------------------------------------------------------------ */
+  function switchTab(tabName) {
+    const isNew = tabName === 'new-bill';
+    els.tabNewBill.classList.toggle('active', isNew);
+    els.tabLedger.classList.toggle('active', !isNew);
+    els.panelNewBill.classList.toggle('active', isNew);
+    els.panelLedger.classList.toggle('active', !isNew);
+    if (!isNew) {
+      renderLedger();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Bill Type Switching & Commodity Items Table
+     ------------------------------------------------------------------------ */
+  function setBillType(type) {
+    currentBillType = type === 'unpaid' ? 'unpaid' : 'tax_paid';
+    const isUnpaid = currentBillType === 'unpaid';
+
+    els.btnTypeTaxPaid.classList.toggle('active', !isUnpaid);
+    els.btnTypeUnpaid.classList.toggle('active', isUnpaid);
+
+    els.formTypePill.textContent = isUnpaid
+      ? 'UNPAID BILL (FARMER PRODUCE)'
+      : 'TAX PAID BILL';
+    els.formTypePill.className = `type-pill-inline ${isUnpaid ? 'badge-unpaid' : 'badge-tax-paid'}`;
+
+    els.itemsSectionTitle.textContent = isUnpaid
+      ? '3. Farmer-Wise Commodity Line Items'
+      : '3. Commodity Line Items';
+    els.itemsSectionSubtitle.textContent = isUnpaid
+      ? 'Supports multiple farmers\' lots · Adds 2.00% Trader Commission & 0.60% APMC Tax'
+      : 'Value of Goods = Net Qty (Qntl) × Rate per Qntl (₹)';
+    els.btnAddRow.textContent = isUnpaid ? '+ Add Farmer Row' : '+ Add Row';
+
+    els.unpaidChargesRows.classList.toggle('hidden', !isUnpaid);
+
+    updateBillNoDisplay();
+    renderItemsTable();
+    recalculateFormTotals();
+  }
+
+  function renderItemsTable() {
+    const isUnpaid = currentBillType === 'unpaid';
+
+    els.itemsThead.innerHTML = `
+      <tr>
+        <th class="center-col" style="width: 56px;">Sl.No.</th>
+        <th style="min-width: 190px;">Name of the Commodity</th>
+        ${isUnpaid ? '<th style="min-width: 170px;">Farmer Name</th>' : ''}
+        <th class="num-col" style="width: 105px;">Bags</th>
+        <th class="num-col" style="width: 130px;">Net Qty (Qntl)</th>
+        <th class="num-col" style="width: 140px;">Rate per Qntl (₹)</th>
+        <th class="num-col" style="width: 150px;">Value of Goods (₹)</th>
+        <th class="center-col" style="width: 56px;">Del</th>
+      </tr>
+    `;
+
+    els.itemsTbody.innerHTML = '';
+    formItems.forEach((item, index) => {
+      const tr = document.createElement('tr');
+      tr.dataset.rowId = item.id;
+      const rowValue = round2(Math.max(0, parseNum(item.netQty)) * Math.max(0, parseNum(item.rate)));
+
+      tr.innerHTML = `
+        <td class="center-col tabular">${index + 1}</td>
+        <td>
+          <input type="text" class="item-input" data-field="commodity" list="commodity-suggestions"
+                 value="${escapeHTML(item.commodity)}" placeholder="e.g., Tur (Pigeon Pea)" autocomplete="off">
+        </td>
+        ${isUnpaid ? `
+        <td>
+          <input type="text" class="item-input" data-field="farmerName" list="farmer-suggestions"
+                 value="${escapeHTML(item.farmerName)}" placeholder="Farmer name" autocomplete="off">
+        </td>` : ''}
+        <td>
+          <input type="number" class="item-input num-input" data-field="bags" min="0" step="1"
+                 value="${escapeHTML(item.bags)}" placeholder="0">
+        </td>
+        <td>
+          <input type="number" class="item-input num-input" data-field="netQty" min="0" step="0.01"
+                 value="${escapeHTML(item.netQty)}" placeholder="0.00">
+        </td>
+        <td>
+          <input type="number" class="item-input num-input" data-field="rate" min="0" step="0.01"
+                 value="${escapeHTML(item.rate)}" placeholder="0.00">
+        </td>
+        <td class="row-amount-cell">${formatINR(rowValue)}</td>
+        <td class="center-col">
+          <button type="button" class="btn-icon-danger btn-del-row" title="Remove row" aria-label="Remove row">&times;</button>
+        </td>
+      `;
+      els.itemsTbody.appendChild(tr);
+    });
+
+    renderItemsFooter();
+  }
+
+  function renderItemsFooter() {
+    const isUnpaid = currentBillType === 'unpaid';
+    const totals = computeBillTotals(readFormDraft());
+
+    els.itemsTfoot.innerHTML = `
+      <tr>
+        <td colspan="${isUnpaid ? 3 : 2}" class="num-col">Totals:</td>
+        <td class="num-col tabular">${formatBags(totals.totalBags)}</td>
+        <td class="num-col tabular">${formatQty(totals.totalQty)} Qntl</td>
+        <td></td>
+        <td class="num-col tabular">${formatINR(totals.subtotal)}</td>
+        <td></td>
+      </tr>
+    `;
+  }
+
+  function addItemRow(prefillCommodity = '') {
+    const newRow = createEmptyItem();
+    newRow.commodity = prefillCommodity;
+    formItems.push(newRow);
+    renderItemsTable();
+    recalculateFormTotals();
+
+    const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${newRow.id}"]`);
+    if (rowEl) {
+      const targetField = prefillCommodity
+        ? (currentBillType === 'unpaid' ? 'farmerName' : 'bags')
+        : 'commodity';
+      const input = rowEl.querySelector(`[data-field="${targetField}"]`);
+      if (input) input.focus();
+    }
+  }
+
+  function quickFillCommodity(commodityName) {
+    const emptyRow = formItems.find((row) => !String(row.commodity || '').trim());
+    if (emptyRow) {
+      emptyRow.commodity = commodityName;
+      renderItemsTable();
+      recalculateFormTotals();
+      const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${emptyRow.id}"]`);
+      if (rowEl) {
+        const nextField = currentBillType === 'unpaid' ? 'farmerName' : 'bags';
+        const input = rowEl.querySelector(`[data-field="${nextField}"]`);
+        if (input) input.focus();
+      }
+      return;
+    }
+    addItemRow(commodityName);
+  }
+
+  /* ------------------------------------------------------------------------
+     Read Form Draft & Recalculate Live Totals
+     ------------------------------------------------------------------------ */
+  function readFormDraft() {
+    return {
+      firmId: state.activeFirmId,
+      billType: currentBillType,
+      billNo: String(els.billNo.value || '').trim(),
+      date: els.billDate.value,
+      buyerName: String(els.buyerName.value || '').trim(),
+      buyerPlace: String(els.buyerPlace.value || '').trim(),
+      buyerGstin: String(els.buyerGstin.value || '').trim().toUpperCase(),
+      brokerName: String(els.brokerName.value || '').trim(),
+      lorryNo: String(els.lorryNo.value || '').trim().toUpperCase(),
+      transportName: String(els.transportName.value || '').trim(),
+      lorryOwner: String(els.lorryOwner.value || '').trim(),
+      engineNo: String(els.engineNo.value || '').trim().toUpperCase(),
+      chassisNo: String(els.chassisNo.value || '').trim().toUpperCase(),
+      destination: String(els.destination.value || '').trim(),
+      items: formItems.map((item) => ({ ...item })),
+      freightPerQntl: parseNum(els.freightPerQntl.value),
+      freightTotal: parseNum(els.freightTotal.value),
+      freightManual: freightTotalManuallyEdited,
+      freightAdvance: parseNum(els.freightAdvance.value),
+      driverName: String(els.driverName.value || '').trim(),
+      addLorryAdv: parseNum(els.chargeLorryAdv.value),
+      phonePostage: parseNum(els.chargePhonePostage.value),
+      others: parseNum(els.chargeOthers.value),
+      less: parseNum(els.chargeLess.value)
+    };
+  }
+
+  function recalculateFormTotals() {
+    const draft = readFormDraft();
+    const totals = computeBillTotals(draft);
+
+    if (!freightTotalManuallyEdited) {
+      els.freightTotal.value = totals.freightTotal ? totals.freightTotal.toFixed(2) : '0';
+      els.freightModeHint.textContent = 'Auto: Qty × Rate';
+    } else {
+      els.freightModeHint.textContent = 'Manual override';
+    }
+
+    els.freightBalance.value = formatINR(totals.freightBalance);
+
+    // Offer 1-click copy if user filled Lorry Freight Advance > 0
+    const showSync = totals.freightAdvance > 0 && Math.abs(totals.addLorryAdv - totals.freightAdvance) > 0.009;
+    els.btnSyncLorryAdv.classList.toggle('hidden', !showSync);
+
+    els.calcSubtotal.textContent = formatINR(totals.subtotal);
+    els.calcCommission.textContent = formatINR(totals.commission);
+    els.calcApmcTax.textContent = formatINR(totals.apmcTax);
+    els.calcPreLessTotal.textContent = formatINR(totals.preLessTotal);
+    els.calcGrandTotal.textContent = formatINR(totals.grandTotal);
+    els.calcAmountWords.textContent = totals.amountInWords;
+
+    renderItemsFooter();
+  }
+
+  function resetBillForm({ keepFirm = true, keepType = true } = {}) {
+    editingBillId = null;
+    billNoManuallyEdited = false;
+    freightTotalManuallyEdited = false;
+
+    els.editModeBanner.classList.add('hidden');
+    els.editBannerLabel.textContent = '';
+    els.btnSaveBill.textContent = 'Save Bill';
+    els.btnSavePrint.textContent = 'Save & Print A4';
+
+    if (!keepFirm) state.activeFirmId = 'firm1';
+    if (!keepType) currentBillType = 'tax_paid';
+
+    els.billForm.reset();
+    els.billDate.value = getTodayISO();
+    els.freightPerQntl.value = '0';
+    els.freightTotal.value = '0';
+    els.freightAdvance.value = '0';
+    els.chargeLorryAdv.value = '0';
+    els.chargePhonePostage.value = '0';
+    els.chargeOthers.value = '0';
+    els.chargeLess.value = '0';
+
+    formItems = [createEmptyItem()];
+
+    renderFirmUI();
+    setBillType(currentBillType);
+    els.billNo.value = String(getNextBillNo(state.activeFirmId, currentBillType));
+    recalculateFormTotals();
+  }
+
+  /* ------------------------------------------------------------------------
+     Validate & Save Bill
+     ------------------------------------------------------------------------ */
+  function buildValidatedBillRecord(draft) {
+    if (!draft.billNo) {
+      showToast('Please enter a Bill No.', true);
+      els.billNo.focus();
+      return null;
+    }
+    if (!draft.date) {
+      showToast('Please select a Bill Date.', true);
+      els.billDate.focus();
+      return null;
+    }
+    if (!draft.buyerName) {
+      showToast('Please enter M/s. (Buyer Trader / Company Name).', true);
+      els.buyerName.focus();
+      return null;
+    }
+
+    const validItems = draft.items.filter((item) => {
+      return String(item.commodity || '').trim() || parseNum(item.netQty) > 0 || parseNum(item.rate) > 0;
+    });
+
+    if (validItems.length === 0) {
+      showToast('Please add at least one commodity item.', true);
+      return null;
+    }
+
+    const invalidRow = validItems.find((item) => !String(item.commodity || '').trim() || parseNum(item.netQty) <= 0);
+    if (invalidRow) {
+      showToast('Each commodity row needs a Commodity Name and Net Qty (Qntl) > 0.', true);
+      return null;
+    }
+
+    const cleanedDraft = { ...draft, items: validItems };
+    const totals = computeBillTotals(cleanedDraft);
+    const firmSnapshot = { ...getActiveFirm() };
+
+    return {
+      ...cleanedDraft,
+      items: totals.computedItems,
+      freightTotal: totals.freightTotal,
+      totals,
+      firmSnapshot
+    };
+  }
+
+  function persistBillRecord(record, openPrintAfter) {
+    const nowIso = new Date().toISOString();
+
+    if (editingBillId) {
+      const idx = state.bills.findIndex((b) => b.id === editingBillId);
+      if (idx !== -1) {
+        const existing = state.bills[idx];
+        const updated = {
+          ...record,
+          id: existing.id,
+          createdAt: existing.createdAt,
+          updatedAt: nowIso
+        };
+        state.bills[idx] = updated;
+        saveState();
+        refreshAllDerivedViews();
+        showToast(`Updated Bill #${updated.billNo} (${updated.firmSnapshot.name}).`);
+        resetBillForm({ keepFirm: true, keepType: true });
+        if (openPrintAfter) openPrintModalForBill(updated);
+        return;
+      }
+    }
+
+    const newBill = {
+      ...record,
+      id: 'bill_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    state.bills.unshift(newBill);
+
+    // Advance auto-increment counter for that firm + billType
+    const firm = state.firms[newBill.firmId];
+    if (firm) {
+      const parsedBillNum = parseInt(newBill.billNo, 10);
+      const isWholeNumber = /^\d+$/.test(newBill.billNo) && Number.isFinite(parsedBillNum);
+      if (newBill.billType === 'unpaid') {
+        if (isWholeNumber && parsedBillNum >= firm.nextUnpaidNo) {
+          firm.nextUnpaidNo = parsedBillNum + 1;
+        } else if (!isWholeNumber) {
+          firm.nextUnpaidNo += 1;
+        }
+      } else {
+        if (isWholeNumber && parsedBillNum >= firm.nextTaxPaidNo) {
+          firm.nextTaxPaidNo = parsedBillNum + 1;
+        } else if (!isWholeNumber) {
+          firm.nextTaxPaidNo += 1;
+        }
+      }
+    }
+
+    saveState();
+    refreshAllDerivedViews();
+    showToast(`Saved Bill #${newBill.billNo} (${newBill.billType === 'unpaid' ? 'Unpaid' : 'Tax Paid'}).`);
+    resetBillForm({ keepFirm: true, keepType: true });
+
+    if (openPrintAfter) {
+      openPrintModalForBill(newBill);
+    }
+  }
+
+  function handleSaveBill(openPrintAfter = false) {
+    const draft = readFormDraft();
+    const record = buildValidatedBillRecord(draft);
+    if (!record) return;
+
+    const duplicate = state.bills.find((b) =>
+      b.id !== editingBillId &&
+      b.firmId === record.firmId &&
+      b.billType === record.billType &&
+      String(b.billNo).trim().toLowerCase() === String(record.billNo).trim().toLowerCase()
+    );
+
+    if (duplicate) {
+      const typeLabel = record.billType === 'unpaid' ? 'Unpaid' : 'Tax-Paid';
+      askInPageConfirm({
+        title: 'Duplicate Bill Number Detected',
+        message: `${getActiveFirm().name} already has a ${typeLabel} Bill #${record.billNo} (${duplicate.buyerName}). Do you still want to save another bill with #${record.billNo}?`,
+        confirmText: 'Save Anyway',
+        danger: false,
+        onConfirm: () => persistBillRecord(record, openPrintAfter)
+      });
+      return;
+    }
+
+    persistBillRecord(record, openPrintAfter);
+  }
+
+  /* ------------------------------------------------------------------------
+     Edit & Delete Saved Bills
+     ------------------------------------------------------------------------ */
+  function loadBillIntoForm(billId) {
+    const bill = state.bills.find((b) => b.id === billId);
+    if (!bill) return;
+
+    editingBillId = bill.id;
+    billNoManuallyEdited = true;
+    freightTotalManuallyEdited = Boolean(bill.freightManual);
+
+    state.activeFirmId = bill.firmId === 'firm2' ? 'firm2' : 'firm1';
+    currentBillType = bill.billType === 'unpaid' ? 'unpaid' : 'tax_paid';
+
+    renderFirmUI();
+
+    els.billNo.value = bill.billNo || '';
+    els.billDate.value = bill.date || getTodayISO();
+    els.buyerName.value = bill.buyerName || '';
+    els.buyerPlace.value = bill.buyerPlace || '';
+    els.buyerGstin.value = bill.buyerGstin || '';
+    els.brokerName.value = bill.brokerName || '';
+    els.lorryNo.value = bill.lorryNo || '';
+    els.transportName.value = bill.transportName || '';
+    els.lorryOwner.value = bill.lorryOwner || '';
+    els.engineNo.value = bill.engineNo || '';
+    els.chassisNo.value = bill.chassisNo || '';
+    els.destination.value = bill.destination || '';
+
+    formItems = (bill.items && bill.items.length > 0 ? bill.items : [createEmptyItem()]).map((item) => ({
+      id: createRowId(),
+      commodity: item.commodity || '',
+      farmerName: item.farmerName || '',
+      bags: item.bags !== undefined && item.bags !== '' ? String(item.bags) : '',
+      netQty: item.netQty !== undefined && item.netQty !== '' ? String(item.netQty) : '',
+      rate: item.rate !== undefined && item.rate !== '' ? String(item.rate) : ''
+    }));
+
+    els.freightPerQntl.value = String(bill.freightPerQntl ?? 0);
+    els.freightTotal.value = String(bill.freightTotal ?? 0);
+    els.freightAdvance.value = String(bill.freightAdvance ?? 0);
+    els.driverName.value = bill.driverName || '';
+
+    els.chargeLorryAdv.value = String(bill.addLorryAdv ?? 0);
+    els.chargePhonePostage.value = String(bill.phonePostage ?? 0);
+    els.chargeOthers.value = String(bill.others ?? 0);
+    els.chargeLess.value = String(bill.less ?? 0);
+
+    els.editModeBanner.classList.remove('hidden');
+    els.editBannerLabel.textContent = `${getActiveFirm().name} — ${bill.billType === 'unpaid' ? 'Unpaid' : 'Tax Paid'} #${bill.billNo} (${bill.buyerName})`;
+    els.btnSaveBill.textContent = 'Update Bill';
+    els.btnSavePrint.textContent = 'Update & Print A4';
+
+    setBillType(currentBillType);
+    switchTab('new-bill');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function requestDeleteBill(billId) {
+    const bill = state.bills.find((b) => b.id === billId);
+    if (!bill) return;
+
+    const firm = state.firms[bill.firmId] || bill.firmSnapshot || DEFAULT_FIRMS.firm1;
+    const typeLabel = bill.billType === 'unpaid' ? 'Unpaid' : 'Tax Paid';
+    askInPageConfirm({
+      title: 'Delete Saved Bill',
+      message: `Are you sure you want to permanently delete ${firm.name} — ${typeLabel} Bill #${bill.billNo} (${bill.buyerName}, ${formatINR(bill.totals.grandTotal)})?`,
+      confirmText: 'Delete Bill',
+      danger: true,
+      onConfirm: () => {
+        state.bills = state.bills.filter((b) => b.id !== billId);
+        if (editingBillId === billId) {
+          resetBillForm({ keepFirm: true, keepType: true });
+        }
+        saveState();
+        refreshAllDerivedViews();
+        showToast(`Deleted Bill #${bill.billNo}.`);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Autocomplete Datalists (Buyers, Commodities, Farmers)
+     ------------------------------------------------------------------------ */
+  function refreshDatalists() {
+    const buyers = new Map();
+    const commodities = new Set(DEFAULT_COMMODITIES);
+    const farmers = new Set();
+
+    state.bills.forEach((bill) => {
+      const bName = String(bill.buyerName || '').trim();
+      if (bName && !buyers.has(bName.toLowerCase())) {
+        buyers.set(bName.toLowerCase(), bName);
+      }
+      (bill.items || []).forEach((item) => {
+        if (item.commodity && item.commodity.trim()) commodities.add(item.commodity.trim());
+        if (item.farmerName && item.farmerName.trim()) farmers.add(item.farmerName.trim());
+      });
+    });
+
+    els.buyerSuggestions.innerHTML = Array.from(buyers.values())
+      .map((v) => `<option value="${escapeHTML(v)}"></option>`)
+      .join('');
+
+    els.commoditySuggestions.innerHTML = Array.from(commodities)
+      .map((v) => `<option value="${escapeHTML(v)}"></option>`)
+      .join('');
+
+    els.farmerSuggestions.innerHTML = Array.from(farmers)
+      .map((v) => `<option value="${escapeHTML(v)}"></option>`)
+      .join('');
+  }
+
+  function autofillBuyerDetailsIfKnown() {
+    const name = String(els.buyerName.value || '').trim().toLowerCase();
+    if (!name) return;
+
+    const match = state.bills.find((b) => String(b.buyerName || '').trim().toLowerCase() === name);
+    if (!match) return;
+
+    if (!els.buyerPlace.value.trim() && match.buyerPlace) {
+      els.buyerPlace.value = match.buyerPlace;
+    }
+    if (!els.buyerGstin.value.trim() && match.buyerGstin) {
+      els.buyerGstin.value = match.buyerGstin;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Saved Bills Ledger, KPIs & Filtering
+     ------------------------------------------------------------------------ */
+  function getFilteredBills() {
+    const firmFilter = els.filterFirm.value;
+    const typeFilter = els.filterType.value;
+    const query = String(els.filterSearch.value || '').trim().toLowerCase();
+    const fromDate = els.filterFrom.value;
+    const toDate = els.filterTo.value;
+
+    return state.bills.filter((bill) => {
+      if (firmFilter !== 'all' && bill.firmId !== firmFilter) return false;
+      if (typeFilter !== 'all' && bill.billType !== typeFilter) return false;
+      if (fromDate && bill.date < fromDate) return false;
+      if (toDate && bill.date > toDate) return false;
+
+      if (query) {
+        const itemText = (bill.items || [])
+          .map((i) => `${i.commodity || ''} ${i.farmerName || ''}`)
+          .join(' ');
+        const haystack = [
+          bill.billNo,
+          bill.buyerName,
+          bill.buyerPlace,
+          bill.lorryNo,
+          itemText
+        ].join(' ').toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+
+      return true;
+    });
+  }
+
+  function summarizeItemsForDisplay(bill) {
+    const items = bill.items || [];
+    if (items.length === 0) return '—';
+    return items.map((item) => {
+      const qtyStr = `${formatQty(item.netQty)} Qntl`;
+      if (bill.billType === 'unpaid' && item.farmerName) {
+        return `${item.commodity} — ${item.farmerName} (${qtyStr})`;
+      }
+      return `${item.commodity} (${qtyStr})`;
+    }).join('; ');
+  }
+
+  function renderLedger() {
+    const filtered = getFilteredBills();
+    els.ledgerCountBadge.textContent = String(state.bills.length);
+
+    let taxPaidCount = 0;
+    let unpaidCount = 0;
+    let taxPaidGrand = 0;
+    let taxPaidGoods = 0;
+    let unpaidGrand = 0;
+    let unpaidGoods = 0;
+    let commissionSum = 0;
+    let apmcTaxSum = 0;
+
+    filtered.forEach((bill) => {
+      const t = bill.totals || computeBillTotals(bill);
+      if (bill.billType === 'unpaid') {
+        unpaidCount += 1;
+        unpaidGrand = round2(unpaidGrand + t.grandTotal);
+        unpaidGoods = round2(unpaidGoods + t.subtotal);
+        commissionSum = round2(commissionSum + t.commission);
+        apmcTaxSum = round2(apmcTaxSum + t.apmcTax);
+      } else {
+        taxPaidCount += 1;
+        taxPaidGrand = round2(taxPaidGrand + t.grandTotal);
+        taxPaidGoods = round2(taxPaidGoods + t.subtotal);
+      }
+    });
+
+    els.kpiTotalBills.textContent = String(filtered.length);
+    els.kpiBillsBreakdown.textContent = `${taxPaidCount} Tax Paid · ${unpaidCount} Unpaid`;
+    els.kpiTaxpaidValue.textContent = formatINR(taxPaidGrand);
+    els.kpiTaxpaidSub.textContent = `Goods Value: ${formatINR(taxPaidGoods)}`;
+    els.kpiUnpaidValue.textContent = formatINR(unpaidGrand);
+    els.kpiUnpaidSub.textContent = `Goods Value: ${formatINR(unpaidGoods)}`;
+    els.kpiCommissionTotal.textContent = formatINR(commissionSum);
+    els.kpiApmcTaxTotal.textContent = formatINR(apmcTaxSum);
+
+    els.ledgerTbody.innerHTML = '';
+    els.ledgerEmptyState.classList.toggle('hidden', filtered.length > 0);
+
+    filtered.forEach((bill) => {
+      const firm = state.firms[bill.firmId] || bill.firmSnapshot || DEFAULT_FIRMS.firm1;
+      const t = bill.totals || computeBillTotals(bill);
+      const isUnpaid = bill.billType === 'unpaid';
+      const summary = summarizeItemsForDisplay(bill);
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="tabular"><strong>#${escapeHTML(bill.billNo)}</strong></td>
+        <td class="tabular">${escapeHTML(formatDateDDMMYYYY(bill.date))}</td>
+        <td>
+          <span class="firm-mini-pill ${bill.firmId === 'firm2' ? 'firm-mini-2' : 'firm-mini-1'}">
+            ${escapeHTML(firm.name)}
+          </span>
+        </td>
+        <td>
+          <span class="type-pill-inline ${isUnpaid ? 'badge-unpaid' : 'badge-tax-paid'}">
+            ${isUnpaid ? 'UNPAID' : 'TAX PAID'}
+          </span>
+        </td>
+        <td>
+          <strong>${escapeHTML(bill.buyerName)}</strong>
+          ${bill.buyerPlace ? `<br><small>${escapeHTML(bill.buyerPlace)}</small>` : ''}
+        </td>
+        <td>${escapeHTML(summary)}</td>
+        <td class="num-col tabular">${formatQty(t.totalQty)}</td>
+        <td class="num-col tabular">${formatINR(t.subtotal)}</td>
+        <td class="num-col tabular">${isUnpaid ? formatINR(t.commission) : '—'}</td>
+        <td class="num-col tabular">${isUnpaid ? formatINR(t.apmcTax) : '—'}</td>
+        <td class="num-col tabular"><strong>${formatINR(t.grandTotal)}</strong></td>
+        <td class="actions-col">
+          <div class="row-actions">
+            <button type="button" class="btn btn-sm btn-secondary btn-view-bill" data-bill-id="${escapeHTML(bill.id)}">
+              View / Print
+            </button>
+            <button type="button" class="btn btn-sm btn-outline btn-edit-bill" data-bill-id="${escapeHTML(bill.id)}">
+              Edit
+            </button>
+            <button type="button" class="btn btn-sm btn-danger btn-delete-bill" data-bill-id="${escapeHTML(bill.id)}">
+              Delete
+            </button>
+          </div>
+        </td>
+      `;
+      els.ledgerTbody.appendChild(tr);
+    });
+  }
+
+  function refreshAllDerivedViews() {
+    refreshDatalists();
+    renderFirmUI();
+    renderLedger();
+  }
+
+  /* ------------------------------------------------------------------------
+     A4 Invoice Rendering & Print Preview
+     ------------------------------------------------------------------------ */
+  function resolveFirmForBill(bill) {
+    const liveFirm = state.firms[bill.firmId];
+    if (liveFirm) return liveFirm;
+    return bill.firmSnapshot || getActiveFirm();
+  }
+
+  function renderA4Invoice(bill) {
+    const firm = resolveFirmForBill(bill);
+    const t = bill.totals || computeBillTotals(bill);
+    const isUnpaid = bill.billType === 'unpaid';
+    const items = t.computedItems || bill.items || [];
+
+    const fillerCount = Math.max(0, 6 - items.length);
+    const colCount = isUnpaid ? 7 : 6;
+
+    const itemRowsHtml = items.map((item, idx) => `
+      <tr>
+        <td class="center-col tabular">${idx + 1}</td>
+        <td>${escapeHTML(item.commodity)}</td>
+        ${isUnpaid ? `<td>${escapeHTML(item.farmerName || '—')}</td>` : ''}
+        <td class="num-col tabular">${formatBags(item.bags)}</td>
+        <td class="num-col tabular">${formatQty(item.netQty)}</td>
+        <td class="num-col tabular">${formatINR(item.rate)}</td>
+        <td class="num-col tabular">${formatINR(item.value)}</td>
+      </tr>
+    `).join('');
+
+    const fillerRowsHtml = Array.from({ length: fillerCount }, () => `
+      <tr class="inv-filler-row">
+        ${Array.from({ length: colCount }, () => '<td></td>').join('')}
+      </tr>
+    `).join('');
+
+    const unpaidCalcRows = isUnpaid ? `
+      <tr class="inv-apmc-row">
+        <td>Add: APMC Trader Commission (2.00%)</td>
+        <td class="num-col tabular">${formatINR(t.commission)}</td>
+      </tr>
+      <tr class="inv-apmc-row">
+        <td>Add: APMC Tax / Market Fee (0.60%)</td>
+        <td class="num-col tabular">${formatINR(t.apmcTax)}</td>
+      </tr>
+    ` : '';
+
+    els.a4Sheet.innerHTML = `
+      <div class="inv-top-strip">
+        <span>GSTIN: ${escapeHTML(firm.gstin || '—')} &nbsp;|&nbsp; State Code: ${escapeHTML(firm.stateCode || '29')}</span>
+        <span class="inv-jurisdiction">${escapeHTML(firm.jurisdiction || 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM')}</span>
+        <span>Cell: ${escapeHTML(firm.cell || '—')}</span>
+      </div>
+
+      <div class="inv-firm-header">
+        <h2>${escapeHTML(firm.name)}</h2>
+        <p class="inv-firm-tagline">${escapeHTML(firm.tagline)}</p>
+        <p class="inv-firm-address">${escapeHTML(firm.address)}</p>
+      </div>
+
+      <div class="inv-meta-strip">
+        <span><strong>Bill No.:</strong> <span class="tabular">${escapeHTML(bill.billNo)}</span></span>
+        <span class="inv-bill-badge ${isUnpaid ? 'badge-unpaid' : 'badge-tax-paid'}">
+          ${isUnpaid ? 'UNPAID BILL (FARMER PRODUCE / APMC TAX PAYABLE)' : 'TAX PAID BILL'}
+        </span>
+        <span><strong>Date:</strong> <span class="tabular">${escapeHTML(formatDateDDMMYYYY(bill.date))}</span></span>
+      </div>
+
+      <div class="inv-party-transport-grid">
+        <div class="inv-box inv-box-left">
+          <div class="inv-kv-line"><span class="inv-k">M/s.:</span><span class="inv-v"><strong>${escapeHTML(bill.buyerName || '—')}</strong></span></div>
+          <div class="inv-kv-line"><span class="inv-k">Place:</span><span class="inv-v">${escapeHTML(bill.buyerPlace || '—')}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">Buyer GSTIN:</span><span class="inv-v">${escapeHTML(bill.buyerGstin || '—')}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">Sales Through Broker:</span><span class="inv-v">${escapeHTML(bill.brokerName || '—')}</span></div>
+        </div>
+        <div class="inv-box">
+          <div class="inv-kv-split">
+            <div class="inv-kv-line"><span class="inv-k">Lorry No.:</span><span class="inv-v">${escapeHTML(bill.lorryNo || '—')}</span></div>
+            <div class="inv-kv-line"><span class="inv-k">By Transport:</span><span class="inv-v">${escapeHTML(bill.transportName || '—')}</span></div>
+          </div>
+          <div class="inv-kv-line"><span class="inv-k">Name of the Lorry Owner:</span><span class="inv-v">${escapeHTML(bill.lorryOwner || '—')}</span></div>
+          <div class="inv-kv-split">
+            <div class="inv-kv-line"><span class="inv-k">Engine No.:</span><span class="inv-v">${escapeHTML(bill.engineNo || '—')}</span></div>
+            <div class="inv-kv-line"><span class="inv-k">Chassis No.:</span><span class="inv-v">${escapeHTML(bill.chassisNo || '—')}</span></div>
+          </div>
+          <div class="inv-kv-line">
+            <span class="inv-k">Goods consigned on your risk from Sedam to:</span>
+            <span class="inv-v"><strong>${escapeHTML(bill.destination || bill.buyerPlace || '—')}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <table class="inv-items-table">
+        <thead>
+          <tr>
+            <th class="center-col" style="width: 42px;">Sl.No.</th>
+            <th>Name of the Commodity</th>
+            ${isUnpaid ? '<th>Farmer Name</th>' : ''}
+            <th class="num-col" style="width: 58px;">Bags</th>
+            <th class="num-col" style="width: 86px;">Net Qty (Qntl)</th>
+            <th class="num-col" style="width: 96px;">Rate / Qntl (₹)</th>
+            <th class="num-col" style="width: 112px;">Value of Goods (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemRowsHtml}
+          ${fillerRowsHtml}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="${isUnpaid ? 3 : 2}" class="num-col">Total</td>
+            <td class="num-col tabular">${formatBags(t.totalBags)}</td>
+            <td class="num-col tabular">${formatQty(t.totalQty)} Qntl</td>
+            <td></td>
+            <td class="num-col tabular">${formatINR(t.subtotal)}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="inv-bottom-split">
+        <div class="inv-freight-box">
+          <div>
+            <div class="inv-freight-title">Lorry Freight Particulars</div>
+            <div class="inv-kv-line"><span class="inv-k">Lorry Freight to Pay Rs. (Per Qntl):</span><span class="inv-v tabular">${formatINR(t.freightPerQntl)}</span></div>
+            <div class="inv-kv-line"><span class="inv-k">Total Rs. of Lorry Freight:</span><span class="inv-v tabular">${formatINR(t.freightTotal)}</span></div>
+            <div class="inv-kv-line"><span class="inv-k">Less Lorry Freight Paid Advance Rs.:</span><span class="inv-v tabular">${formatINR(t.freightAdvance)}</span></div>
+            <div class="inv-kv-line"><span class="inv-k">Balance To Pay Rs.:</span><span class="inv-v tabular"><strong>${formatINR(t.freightBalance)}</strong></span></div>
+            <div class="inv-kv-line"><span class="inv-k">Lorry Driver's Name:</span><span class="inv-v">${escapeHTML(bill.driverName || '—')}</span></div>
+          </div>
+          <div class="inv-delivery-note">
+            Please Take Delivery in Good Condition, Without Any Sick, Damage or Wet
+          </div>
+        </div>
+
+        <div>
+          <table class="inv-calc-table">
+            <tbody>
+              <tr>
+                <td>Subtotal (Value of Goods)</td>
+                <td class="num-col tabular"><strong>${formatINR(t.subtotal)}</strong></td>
+              </tr>
+              ${unpaidCalcRows}
+              <tr>
+                <td>Add Lorry F. Adv.</td>
+                <td class="num-col tabular">${formatINR(t.addLorryAdv)}</td>
+              </tr>
+              <tr>
+                <td>Phone &amp; Postage</td>
+                <td class="num-col tabular">${formatINR(t.phonePostage)}</td>
+              </tr>
+              <tr>
+                <td>Others</td>
+                <td class="num-col tabular">${formatINR(t.others)}</td>
+              </tr>
+              <tr class="inv-total-row">
+                <td>Total</td>
+                <td class="num-col tabular">${formatINR(t.preLessTotal)}</td>
+              </tr>
+              <tr>
+                <td>Less</td>
+                <td class="num-col tabular">${formatINR(t.less)}</td>
+              </tr>
+              <tr class="inv-grand-row">
+                <td>GRAND TOTAL</td>
+                <td class="num-col tabular">${formatINR(t.grandTotal)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="inv-words-row">
+        <strong>Total Rupees (in words):</strong> ${escapeHTML(t.amountInWords)}
+      </div>
+
+      <div class="inv-footer-grid">
+        <div class="inv-bank-box">
+          <div class="inv-box-heading"><span>Bank Details</span></div>
+          <div class="inv-kv-line"><span class="inv-k">Bank:</span><span class="inv-v">${escapeHTML(firm.bankName || '—')}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">A/c No.:</span><span class="inv-v tabular">${escapeHTML(firm.accountNo || '—')}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">IFSC Code:</span><span class="inv-v">${escapeHTML(firm.ifsc || '—')}</span></div>
+        </div>
+        <div class="inv-terms-box">
+          <div class="inv-box-heading">
+            <span>Terms &amp; Conditions</span>
+            <span>E. &amp; O.E.</span>
+          </div>
+          <ol class="inv-terms-list">
+            <li>We are not responsible for any Payments made without our authority letter.</li>
+            <li>Goods are despatched at Buyer's risk only.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="inv-sign-strip">
+        <div>Purchaser's Sign. / Driver Sign.</div>
+        <div class="inv-sign-right">${escapeHTML(formatForSignature(firm.name))}</div>
+      </div>
+    `;
+  }
+
+  function openPrintModalForBill(bill, isDraft = false) {
+    const firm = resolveFirmForBill(bill);
+    els.printPreviewTitle.textContent = isDraft
+      ? 'A4 Bill Print Preview (Unsaved Draft)'
+      : `A4 Bill Print Preview — Bill #${bill.billNo || 'Draft'}`;
+    els.printPreviewSubtitle.textContent = `${firm.name} · ${bill.billType === 'unpaid' ? 'Unpaid Bill' : 'Tax Paid Bill'}`;
+    renderA4Invoice(bill);
+    openModal('modal-print-preview');
+  }
+
+  function previewCurrentDraft() {
+    const draft = readFormDraft();
+    const totals = computeBillTotals(draft);
+    const previewBill = {
+      ...draft,
+      items: totals.computedItems,
+      freightTotal: totals.freightTotal,
+      totals,
+      firmSnapshot: { ...getActiveFirm() }
+    };
+    openPrintModalForBill(previewBill, true);
+  }
+
+  /* ------------------------------------------------------------------------
+     Firm Settings Modal
+     ------------------------------------------------------------------------ */
+  function populateFirmSettingsForm(firmId) {
+    settingsFirmId = firmId === 'firm2' ? 'firm2' : 'firm1';
+    const firm = state.firms[settingsFirmId];
+
+    els.settingsTabFirm1.classList.toggle('active', settingsFirmId === 'firm1');
+    els.settingsTabFirm2.classList.toggle('active', settingsFirmId === 'firm2');
+
+    els.cfgFirmName.value = firm.name || '';
+    els.cfgFirmTagline.value = firm.tagline || '';
+    els.cfgFirmAddress.value = firm.address || '';
+    els.cfgFirmGstin.value = firm.gstin || '';
+    els.cfgFirmStateCode.value = firm.stateCode || '';
+    els.cfgFirmCell.value = firm.cell || '';
+    els.cfgFirmJurisdiction.value = firm.jurisdiction || '';
+    els.cfgFirmBank.value = firm.bankName || '';
+    els.cfgFirmIfsc.value = firm.ifsc || '';
+    els.cfgFirmAccount.value = firm.accountNo || '';
+    els.cfgNextTaxPaid.value = String(firm.nextTaxPaidNo || 1);
+    els.cfgNextUnpaid.value = String(firm.nextUnpaidNo || 1);
+  }
+
+  function saveFirmSettingsForm(event) {
+    event.preventDefault();
+    const name = String(els.cfgFirmName.value || '').trim();
+    if (!name) {
+      showToast('Firm Name cannot be empty.', true);
+      els.cfgFirmName.focus();
+      return;
+    }
+
+    state.firms[settingsFirmId] = {
+      id: settingsFirmId,
+      name,
+      tagline: String(els.cfgFirmTagline.value || '').trim(),
+      address: String(els.cfgFirmAddress.value || '').trim(),
+      gstin: String(els.cfgFirmGstin.value || '').trim().toUpperCase(),
+      stateCode: String(els.cfgFirmStateCode.value || '').trim(),
+      cell: String(els.cfgFirmCell.value || '').trim(),
+      jurisdiction: String(els.cfgFirmJurisdiction.value || '').trim(),
+      bankName: String(els.cfgFirmBank.value || '').trim(),
+      ifsc: String(els.cfgFirmIfsc.value || '').trim().toUpperCase(),
+      accountNo: String(els.cfgFirmAccount.value || '').trim(),
+      nextTaxPaidNo: Math.max(1, parseInt(els.cfgNextTaxPaid.value, 10) || 1),
+      nextUnpaidNo: Math.max(1, parseInt(els.cfgNextUnpaid.value, 10) || 1)
+    };
+
+    saveState();
+    refreshAllDerivedViews();
+    closeModal('modal-firm-settings');
+    showToast(`Saved settings for ${name}.`);
+  }
+
+  /* ------------------------------------------------------------------------
+     CSV Export & JSON Backup / Restore
+     ------------------------------------------------------------------------ */
+  function csvCell(val) {
+    const str = String(val ?? '');
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
+  function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportFilteredCsv() {
+    const filtered = getFilteredBills();
+    if (filtered.length === 0) {
+      showToast('No bills in the current filter to export.', true);
+      return;
+    }
+
+    const headers = [
+      'Firm',
+      'Bill Type',
+      'Bill No.',
+      'Date',
+      'Buyer Trader',
+      'Farmers/Commodities',
+      'Total Bags',
+      'Total Qntl',
+      'Value of Goods',
+      '2% Commission',
+      '0.60% APMC Tax',
+      'Grand Total'
+    ];
+
+    const rows = filtered.map((bill) => {
+      const firm = resolveFirmForBill(bill);
+      const t = bill.totals || computeBillTotals(bill);
+      const isUnpaid = bill.billType === 'unpaid';
+      return [
+        firm.name,
+        isUnpaid ? 'Unpaid' : 'Tax Paid',
+        bill.billNo,
+        formatDateDDMMYYYY(bill.date),
+        bill.buyerName,
+        summarizeItemsForDisplay(bill),
+        formatBags(t.totalBags),
+        formatQty(t.totalQty),
+        t.subtotal.toFixed(2),
+        t.commission.toFixed(2),
+        t.apmcTax.toFixed(2),
+        t.grandTotal.toFixed(2)
+      ].map(csvCell).join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
+    downloadFile(csvContent, `apmc-bills-ledger-${getTodayISO()}.csv`, 'text/csv;charset=utf-8;');
+    showToast(`Exported ${filtered.length} bill(s) to CSV.`);
+  }
+
+  function backupAllJson() {
+    const payload = {
+      app: 'apmc-billing-portal',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeFirmId: state.activeFirmId,
+      firms: state.firms,
+      bills: state.bills
+    };
+    downloadFile(
+      JSON.stringify(payload, null, 2),
+      `apmc-billing-backup-${getTodayISO()}.json`,
+      'application/json;charset=utf-8;'
+    );
+    showToast(`Downloaded JSON backup (${state.bills.length} bill(s)).`);
+  }
+
+  function handleRestoreJsonFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.bills) || !parsed.firms) {
+          showToast('Invalid backup file: expected APMC Billing Portal JSON.', true);
+          return;
+        }
+        const defaults = cloneDefaults();
+        const restoredFirms = {
+          firm1: mergeFirm(defaults.firm1, parsed.firms.firm1),
+          firm2: mergeFirm(defaults.firm2, parsed.firms.firm2)
+        };
+        const restoredBills = parsed.bills.map((bill) => {
+          const totals = computeBillTotals(bill);
+          return {
+            ...bill,
+            firmId: bill.firmId === 'firm2' ? 'firm2' : 'firm1',
+            billType: bill.billType === 'unpaid' ? 'unpaid' : 'tax_paid',
+            items: totals.computedItems,
+            freightTotal: totals.freightTotal,
+            totals
+          };
+        });
+
+        askInPageConfirm({
+          title: 'Restore Backup JSON',
+          message: `This will replace your current portal data with ${restoredBills.length} bill(s) and firm settings from "${file.name}". Continue?`,
+          confirmText: 'Restore Backup',
+          danger: false,
+          onConfirm: () => {
+            state = {
+              activeFirmId: parsed.activeFirmId === 'firm2' ? 'firm2' : 'firm1',
+              firms: restoredFirms,
+              bills: restoredBills
+            };
+            saveState();
+            resetBillForm({ keepFirm: true, keepType: true });
+            refreshAllDerivedViews();
+            showToast(`Restored ${restoredBills.length} bill(s) and firm settings.`);
+          }
+        });
+      } catch (err) {
+        showToast('Could not parse JSON backup file.', true);
+      } finally {
+        els.restoreJsonInput.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ------------------------------------------------------------------------
+     Event Wiring
+     ------------------------------------------------------------------------ */
+  function attachEvents() {
+    // Firm Switcher
+    els.switchFirm1.addEventListener('click', () => switchActiveFirm('firm1'));
+    els.switchFirm2.addEventListener('click', () => switchActiveFirm('firm2'));
+
+    // Tabs
+    els.tabNewBill.addEventListener('click', () => switchTab('new-bill'));
+    els.tabLedger.addEventListener('click', () => switchTab('ledger'));
+
+    // Bill Type Toggle
+    els.btnTypeTaxPaid.addEventListener('click', () => setBillType('tax_paid'));
+    els.btnTypeUnpaid.addEventListener('click', () => setBillType('unpaid'));
+
+    // Cancel Edit
+    els.btnCancelEdit.addEventListener('click', () => resetBillForm({ keepFirm: true, keepType: true }));
+
+    // Track manual edits on Bill No. & Freight Total
+    els.billNo.addEventListener('input', () => {
+      billNoManuallyEdited = true;
+    });
+
+    els.freightPerQntl.addEventListener('input', () => {
+      freightTotalManuallyEdited = false;
+      recalculateFormTotals();
+    });
+
+    els.freightTotal.addEventListener('input', () => {
+      freightTotalManuallyEdited = true;
+      recalculateFormTotals();
+    });
+
+    els.freightAdvance.addEventListener('input', recalculateFormTotals);
+
+    els.btnSyncLorryAdv.addEventListener('click', () => {
+      const adv = Math.max(0, parseNum(els.freightAdvance.value));
+      els.chargeLorryAdv.value = adv.toFixed(2);
+      recalculateFormTotals();
+    });
+
+    [els.chargeLorryAdv, els.chargePhonePostage, els.chargeOthers, els.chargeLess].forEach((input) => {
+      input.addEventListener('input', recalculateFormTotals);
+    });
+
+    // Buyer autocomplete fill Place & GSTIN if empty
+    els.buyerName.addEventListener('change', autofillBuyerDetailsIfKnown);
+
+    // Quick Commodity Chips
+    document.querySelectorAll('.chip-btn[data-commodity]').forEach((btn) => {
+      btn.addEventListener('click', () => quickFillCommodity(btn.dataset.commodity));
+    });
+
+    // Add Row
+    els.btnAddRow.addEventListener('click', () => addItemRow(''));
+
+    // Commodity Table Delegated Input & Delete (preserves focus while typing)
+    els.itemsTbody.addEventListener('input', (event) => {
+      const input = event.target.closest('.item-input');
+      if (!input) return;
+      const tr = input.closest('tr[data-row-id]');
+      if (!tr) return;
+      const item = formItems.find((r) => r.id === tr.dataset.rowId);
+      if (!item) return;
+
+      item[input.dataset.field] = input.value;
+      const rowValue = round2(Math.max(0, parseNum(item.netQty)) * Math.max(0, parseNum(item.rate)));
+      const amountCell = tr.querySelector('.row-amount-cell');
+      if (amountCell) amountCell.textContent = formatINR(rowValue);
+      recalculateFormTotals();
+    });
+
+    els.itemsTbody.addEventListener('click', (event) => {
+      const delBtn = event.target.closest('.btn-del-row');
+      if (!delBtn) return;
+      const tr = delBtn.closest('tr[data-row-id]');
+      if (!tr) return;
+
+      if (formItems.length <= 1) {
+        formItems[0] = createEmptyItem();
+      } else {
+        formItems = formItems.filter((r) => r.id !== tr.dataset.rowId);
+      }
+      renderItemsTable();
+      recalculateFormTotals();
+    });
+
+    // Form Submit / Actions
+    els.billForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      handleSaveBill(false);
+    });
+    els.btnSavePrint.addEventListener('click', () => handleSaveBill(true));
+    els.btnPreviewDraft.addEventListener('click', previewCurrentDraft);
+    els.btnResetForm.addEventListener('click', () => {
+      askInPageConfirm({
+        title: 'Reset Bill Form',
+        message: 'Clear all entered fields on the current bill form?',
+        confirmText: 'Reset Form',
+        danger: false,
+        onConfirm: () => resetBillForm({ keepFirm: true, keepType: true })
+      });
+    });
+
+    // Ledger Filters & Actions
+    [els.filterFirm, els.filterType, els.filterFrom, els.filterTo].forEach((el) => {
+      el.addEventListener('change', renderLedger);
+    });
+    els.filterSearch.addEventListener('input', renderLedger);
+    els.btnClearFilters.addEventListener('click', () => {
+      els.filterFirm.value = 'all';
+      els.filterType.value = 'all';
+      els.filterSearch.value = '';
+      els.filterFrom.value = '';
+      els.filterTo.value = '';
+      renderLedger();
+    });
+
+    els.ledgerTbody.addEventListener('click', (event) => {
+      const viewBtn = event.target.closest('.btn-view-bill');
+      if (viewBtn) {
+        const bill = state.bills.find((b) => b.id === viewBtn.dataset.billId);
+        if (bill) openPrintModalForBill(bill, false);
+        return;
+      }
+      const editBtn = event.target.closest('.btn-edit-bill');
+      if (editBtn) {
+        loadBillIntoForm(editBtn.dataset.billId);
+        return;
+      }
+      const delBtn = event.target.closest('.btn-delete-bill');
+      if (delBtn) {
+        requestDeleteBill(delBtn.dataset.billId);
+      }
+    });
+
+    // Data Safety Controls
+    els.btnExportCsv.addEventListener('click', exportFilteredCsv);
+    els.btnBackupJson.addEventListener('click', backupAllJson);
+    els.btnRestoreJsonTrigger.addEventListener('click', () => els.restoreJsonInput.click());
+    els.restoreJsonInput.addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (file) handleRestoreJsonFile(file);
+    });
+
+    // Firm Settings Modal
+    els.btnOpenFirmSettings.addEventListener('click', () => {
+      populateFirmSettingsForm(state.activeFirmId);
+      openModal('modal-firm-settings');
+    });
+    els.settingsTabFirm1.addEventListener('click', () => populateFirmSettingsForm('firm1'));
+    els.settingsTabFirm2.addEventListener('click', () => populateFirmSettingsForm('firm2'));
+    els.firmSettingsForm.addEventListener('submit', saveFirmSettingsForm);
+    els.btnResetFirmDefaults.addEventListener('click', () => {
+      const def = DEFAULT_FIRMS[settingsFirmId];
+      state.firms[settingsFirmId] = { ...def };
+      populateFirmSettingsForm(settingsFirmId);
+      saveState();
+      refreshAllDerivedViews();
+      showToast(`Restored defaults for ${def.name}.`);
+    });
+
+    // Print Controls
+    els.btnDoPrint.addEventListener('click', () => window.print());
+    window.addEventListener('beforeprint', () => {
+      if (els.modalPrintPreview.classList.contains('hidden')) {
+        previewCurrentDraft();
+      }
+    });
+
+    // Generic Modal Close + Confirm Modal
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) closeModal(backdrop.id);
+      });
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        ['modal-firm-settings', 'modal-print-preview', 'modal-confirm'].forEach(closeModal);
+      }
+    });
+
+    els.btnConfirmProceed.addEventListener('click', () => {
+      const action = pendingConfirmAction;
+      pendingConfirmAction = null;
+      closeModal('modal-confirm');
+      if (typeof action === 'function') action();
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Bootstrap
+     ------------------------------------------------------------------------ */
+  function init() {
+    loadState();
+    attachEvents();
+    resetBillForm({ keepFirm: true, keepType: true });
+    refreshAllDerivedViews();
+  }
+
+  init();
+})();

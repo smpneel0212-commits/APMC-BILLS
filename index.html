@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>APMC Billing Portal — Sedam | Tax-Paid &amp; Unpaid Bills</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Firm Switcher -->
+    <header class="app-header no-print">
+      <div class="header-inner">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">APMC</div>
+          <div class="brand-copy">
+            <h1>APMC Billing Portal</h1>
+            <p>Sedam Agricultural Produce Market · Tax-Paid &amp; Unpaid Billing</p>
+          </div>
+        </div>
+
+        <div class="firm-controls">
+          <div class="firm-switcher" role="group" aria-label="Select Active Firm">
+            <button type="button" class="firm-btn active" data-firm-id="firm1" id="switch-firm1">
+              <span class="firm-dot firm-dot-1" aria-hidden="true"></span>
+              <span class="firm-btn-text">
+                <strong id="switch-firm1-name">M/S. M.C. PATIL TRADERS</strong>
+                <small id="switch-firm1-gstin">GSTIN: 29BEQPP6717J1ZO</small>
+              </span>
+            </button>
+            <button type="button" class="firm-btn" data-firm-id="firm2" id="switch-firm2">
+              <span class="firm-dot firm-dot-2" aria-hidden="true"></span>
+              <span class="firm-btn-text">
+                <strong id="switch-firm2-name">M/S. PATIL &amp; COMPANY</strong>
+                <small id="switch-firm2-gstin">GSTIN: 29AAGFS04383122</small>
+              </span>
+            </button>
+          </div>
+
+          <button type="button" class="btn btn-outline" id="btn-open-firm-settings">
+            <span aria-hidden="true">&#9881;</span> Firm Settings
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="app-tabs" aria-label="Primary Navigation">
+        <div class="tabs-inner">
+          <button type="button" class="tab-btn active" id="tab-new-bill" data-tab="new-bill">
+            + New / Edit Bill
+          </button>
+          <button type="button" class="tab-btn" id="tab-ledger" data-tab="ledger">
+            Saved Bills Ledger <span class="count-pill" id="ledger-count-badge">0</span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="app-main no-print">
+      <!-- PANEL 1: NEW / EDIT BILL -->
+      <section id="panel-new-bill" class="tab-panel active" aria-labelledby="tab-new-bill">
+        <!-- Edit Mode Banner -->
+        <div id="edit-mode-banner" class="edit-banner hidden" role="status">
+          <div class="edit-banner-text">
+            <strong>Editing Saved Bill:</strong>
+            <span id="edit-banner-label"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-edit">
+            Cancel Edit &amp; Start New Bill
+          </button>
+        </div>
+
+        <!-- Active Firm Info + Bill Type Toggle -->
+        <div class="card context-card" id="active-firm-banner">
+          <div class="firm-summary">
+            <div class="firm-summary-top">
+              <span class="active-firm-pill" id="active-firm-badge">Active Firm</span>
+              <span class="jurisdiction-tag" id="banner-firm-jurisdiction">ALL CLAIMS WILL BE DEALT &amp; SETTLED AT SEDAM</span>
+            </div>
+            <h2 id="banner-firm-name">M/S. M.C. PATIL TRADERS</h2>
+            <p class="firm-tagline" id="banner-firm-tagline">GENERAL MERCHANTS &amp; COMMISSION AGENTS</p>
+            <p class="firm-meta" id="banner-firm-meta"></p>
+          </div>
+
+          <div class="bill-type-box">
+            <span class="field-label">Select Bill Type</span>
+            <div class="bill-type-toggle" role="group" aria-label="Bill Type">
+              <button type="button" class="type-btn type-tax-paid active" id="btn-type-tax-paid" data-bill-type="tax_paid">
+                <span class="type-badge badge-tax-paid">TAX PAID BILL</span>
+                <small>Trader-to-Trader Resale</small>
+              </button>
+              <button type="button" class="type-btn type-unpaid" id="btn-type-unpaid" data-bill-type="unpaid">
+                <span class="type-badge badge-unpaid">UNPAID BILL</span>
+                <small>Farmer Produce · +2% Comm. &amp; +0.60% APMC Tax</small>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <form id="bill-form" novalidate>
+          <!-- Bill Metadata & Buyer Details -->
+          <div class="grid-two-cards">
+            <div class="card">
+              <div class="card-header">
+                <h3>1. Bill &amp; Buyer / Consignee Details</h3>
+                <span class="type-pill-inline badge-tax-paid" id="form-type-pill">TAX PAID BILL</span>
+              </div>
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="bill-no">
+                    Bill No. <span class="required-star">*</span>
+                    <span class="hint-pill" id="bill-no-hint">Auto: #19</span>
+                  </label>
+                  <input type="text" id="bill-no" required placeholder="e.g., 19" autocomplete="off">
+                </div>
+                <div class="form-field">
+                  <label for="bill-date">Date <span class="required-star">*</span></label>
+                  <input type="date" id="bill-date" required>
+                </div>
+                <div class="form-field col-span-2">
+                  <label for="buyer-name">M/s. (Buyer Trader / Company Name) <span class="required-star">*</span></label>
+                  <input type="text" id="buyer-name" list="buyer-suggestions" required placeholder="Enter or select buyer trader / company name" autocomplete="off">
+                </div>
+                <div class="form-field">
+                  <label for="buyer-place">Place</label>
+                  <input type="text" id="buyer-place" placeholder="e.g., Kalaburagi / Hyderabad">
+                </div>
+                <div class="form-field">
+                  <label for="buyer-gstin">Buyer GSTIN</label>
+                  <input type="text" id="buyer-gstin" class="uppercase-input" placeholder="e.g., 29ABCDE1234F1Z5" maxlength="15">
+                </div>
+              </div>
+            </div>
+
+            <!-- Transport & Dispatch Details -->
+            <div class="card">
+              <div class="card-header">
+                <h3>2. Transport &amp; Dispatch Details</h3>
+              </div>
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="broker-name">Sales Through Broker</label>
+                  <input type="text" id="broker-name" placeholder="Broker name (if any)">
+                </div>
+                <div class="form-field">
+                  <label for="lorry-no">Lorry No.</label>
+                  <input type="text" id="lorry-no" class="uppercase-input" placeholder="e.g., KA-32-AA-1234">
+                </div>
+                <div class="form-field">
+                  <label for="transport-name">By Transport</label>
+                  <input type="text" id="transport-name" placeholder="Transport company name">
+                </div>
+                <div class="form-field">
+                  <label for="lorry-owner">Name of the Lorry Owner</label>
+                  <input type="text" id="lorry-owner" placeholder="Lorry owner name">
+                </div>
+                <div class="form-field">
+                  <label for="engine-no">Engine No.</label>
+                  <input type="text" id="engine-no" class="uppercase-input" placeholder="Engine number">
+                </div>
+                <div class="form-field">
+                  <label for="chassis-no">Chassis No.</label>
+                  <input type="text" id="chassis-no" class="uppercase-input" placeholder="Chassis number">
+                </div>
+                <div class="form-field col-span-2">
+                  <label for="destination">Goods consigned on your risk from Sedam to</label>
+                  <input type="text" id="destination" placeholder="Destination city / mandi">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Commodity Line Items -->
+          <div class="card">
+            <div class="card-header items-header">
+              <div>
+                <h3 id="items-section-title">3. Commodity Line Items</h3>
+                <p class="card-subtitle" id="items-section-subtitle">
+                  Value of Goods = Net Qty (Qntl) &times; Rate per Qntl (&#8377;)
+                </p>
+              </div>
+              <div class="items-header-actions">
+                <div class="quick-chips" aria-label="Quick Commodity Suggestions">
+                  <span class="chips-label">Quick Add:</span>
+                  <button type="button" class="chip-btn" data-commodity="Tur (Pigeon Pea)">Tur (Pigeon Pea)</button>
+                  <button type="button" class="chip-btn" data-commodity="Moong">Moong</button>
+                  <button type="button" class="chip-btn" data-commodity="Urad">Urad</button>
+                  <button type="button" class="chip-btn" data-commodity="Chana (Bengal Gram)">Chana (Bengal Gram)</button>
+                  <button type="button" class="chip-btn" data-commodity="Soyabean">Soyabean</button>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-add-row">+ Add Row</button>
+              </div>
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table items-entry-table" id="items-table">
+                <thead id="items-thead"></thead>
+                <tbody id="items-tbody"></tbody>
+                <tfoot id="items-tfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <!-- Bottom Split Summary: Lorry Freight & Totals -->
+          <div class="grid-two-cards">
+            <!-- Left: Lorry Freight Box -->
+            <div class="card">
+              <div class="card-header">
+                <h3>4. Lorry Freight Details</h3>
+              </div>
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="freight-per-qntl">Lorry Freight to Pay Rs. (Per Quintal)</label>
+                  <input type="number" id="freight-per-qntl" step="0.01" min="0" value="0" placeholder="0.00">
+                </div>
+                <div class="form-field">
+                  <label for="freight-total">
+                    Total Rs. of Lorry Freight
+                    <span class="hint-pill" id="freight-mode-hint">Auto: Qty &times; Rate</span>
+                  </label>
+                  <input type="number" id="freight-total" step="0.01" min="0" value="0" placeholder="0.00">
+                </div>
+                <div class="form-field">
+                  <label for="freight-advance">Less Lorry Freight Paid Advance Rs.</label>
+                  <input type="number" id="freight-advance" step="0.01" min="0" value="0" placeholder="0.00">
+                </div>
+                <div class="form-field">
+                  <label for="freight-balance">Balance To Pay Rs.</label>
+                  <input type="text" id="freight-balance" class="readonly-num" readonly value="₹0.00">
+                </div>
+                <div class="form-field col-span-2">
+                  <label for="driver-name">Lorry Driver's Name</label>
+                  <input type="text" id="driver-name" placeholder="Driver full name">
+                </div>
+              </div>
+              <p class="delivery-note">
+                &#9432; Standard Delivery Note on Bill:
+                <em>"Please Take Delivery in Good Condition, Without Any Sick, Damage or Wet"</em>
+              </p>
+            </div>
+
+            <!-- Right: Charges, APMC Commission/Tax & Grand Total -->
+            <div class="card totals-card">
+              <div class="card-header">
+                <h3>5. Charges &amp; Grand Total</h3>
+              </div>
+              <div class="calc-rows">
+                <div class="calc-row">
+                  <span class="calc-label">Subtotal (Value of Goods)</span>
+                  <strong class="calc-val tabular" id="calc-subtotal">₹0.00</strong>
+                </div>
+
+                <!-- Unpaid Bill Only -->
+                <div id="unpaid-charges-rows" class="unpaid-charges hidden">
+                  <div class="calc-row calc-apmc">
+                    <span class="calc-label">Add: APMC Trader Commission (2.00%)</span>
+                    <strong class="calc-val tabular" id="calc-commission">₹0.00</strong>
+                  </div>
+                  <div class="calc-row calc-apmc">
+                    <span class="calc-label">Add: APMC Tax / Market Fee (0.60%)</span>
+                    <strong class="calc-val tabular" id="calc-apmc-tax">₹0.00</strong>
+                  </div>
+                </div>
+
+                <div class="calc-row calc-input-row">
+                  <label for="charge-lorry-adv" class="calc-label">
+                    Add Lorry F. Adv.
+                    <button type="button" class="btn-link hidden" id="btn-sync-lorry-adv" title="Copy from Lorry Freight Advance">
+                      Copy Lorry Adv.
+                    </button>
+                  </label>
+                  <input type="number" id="charge-lorry-adv" class="num-input" step="0.01" min="0" value="0">
+                </div>
+
+                <div class="calc-row calc-input-row">
+                  <label for="charge-phone-postage" class="calc-label">Phone &amp; Postage</label>
+                  <input type="number" id="charge-phone-postage" class="num-input" step="0.01" min="0" value="0">
+                </div>
+
+                <div class="calc-row calc-input-row">
+                  <label for="charge-others" class="calc-label">Others</label>
+                  <input type="number" id="charge-others" class="num-input" step="0.01" min="0" value="0">
+                </div>
+
+                <div class="calc-row calc-subtotal-line">
+                  <span class="calc-label">Total</span>
+                  <strong class="calc-val tabular" id="calc-pre-less-total">₹0.00</strong>
+                </div>
+
+                <div class="calc-row calc-input-row">
+                  <label for="charge-less" class="calc-label">Less</label>
+                  <input type="number" id="charge-less" class="num-input" step="0.01" min="0" value="0">
+                </div>
+
+                <div class="calc-row calc-grand-total">
+                  <span class="calc-label">GRAND TOTAL</span>
+                  <strong class="calc-val tabular" id="calc-grand-total">₹0.00</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rupees in Words + Form Action Bar -->
+          <div class="card words-action-card">
+            <div class="words-box">
+              <span class="words-label">Total Rupees (in words):</span>
+              <p class="words-text" id="calc-amount-words">Zero Rupees Only</p>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-outline" id="btn-reset-form">Reset Form</button>
+              <button type="button" class="btn btn-secondary" id="btn-preview-draft">Preview A4 Bill</button>
+              <button type="submit" class="btn btn-primary" id="btn-save-bill">Save Bill</button>
+              <button type="button" class="btn btn-accent" id="btn-save-print">Save &amp; Print A4</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- PANEL 2: SAVED BILLS LEDGER -->
+      <section id="panel-ledger" class="tab-panel" aria-labelledby="tab-ledger">
+        <!-- KPI Cards -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Total Bills</span>
+            <strong class="kpi-value tabular" id="kpi-total-bills">0</strong>
+            <small class="kpi-sub" id="kpi-bills-breakdown">0 Tax Paid &middot; 0 Unpaid</small>
+          </div>
+          <div class="kpi-card kpi-emerald">
+            <span class="kpi-label">Tax-Paid Sales Value</span>
+            <strong class="kpi-value tabular" id="kpi-taxpaid-value">₹0.00</strong>
+            <small class="kpi-sub" id="kpi-taxpaid-sub">Goods Value: ₹0.00</small>
+          </div>
+          <div class="kpi-card kpi-amber">
+            <span class="kpi-label">Unpaid Sales Value</span>
+            <strong class="kpi-value tabular" id="kpi-unpaid-value">₹0.00</strong>
+            <small class="kpi-sub" id="kpi-unpaid-sub">Goods Value: ₹0.00</small>
+          </div>
+          <div class="kpi-card kpi-indigo">
+            <span class="kpi-label">2.00% Trader Commission Earned</span>
+            <strong class="kpi-value tabular" id="kpi-commission-total">₹0.00</strong>
+            <small class="kpi-sub">From filtered Unpaid bills</small>
+          </div>
+          <div class="kpi-card kpi-rose">
+            <span class="kpi-label">0.60% APMC Tax Payable</span>
+            <strong class="kpi-value tabular" id="kpi-apmc-tax-total">₹0.00</strong>
+            <small class="kpi-sub">Payable to APMC Office</small>
+          </div>
+        </div>
+
+        <!-- Filters & Data Safety Controls -->
+        <div class="card">
+          <div class="ledger-toolbar">
+            <div class="filters-grid">
+              <div class="form-field">
+                <label for="filter-firm">Firm</label>
+                <select id="filter-firm">
+                  <option value="all">All Firms</option>
+                  <option value="firm1">M/S. M.C. PATIL TRADERS</option>
+                  <option value="firm2">M/S. PATIL &amp; COMPANY</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="filter-type">Bill Type</label>
+                <select id="filter-type">
+                  <option value="all">All Types</option>
+                  <option value="tax_paid">Tax Paid</option>
+                  <option value="unpaid">Unpaid (Farmer Produce)</option>
+                </select>
+              </div>
+              <div class="form-field filter-search-field">
+                <label for="filter-search">Search Bill / Buyer / Farmer / Commodity</label>
+                <input type="search" id="filter-search" placeholder="Type Bill No., Buyer, Farmer, or Commodity...">
+              </div>
+              <div class="form-field">
+                <label for="filter-from">From Date</label>
+                <input type="date" id="filter-from">
+              </div>
+              <div class="form-field">
+                <label for="filter-to">To Date</label>
+                <input type="date" id="filter-to">
+              </div>
+              <div class="form-field filter-clear-wrap">
+                <button type="button" class="btn btn-outline" id="btn-clear-filters">Clear</button>
+              </div>
+            </div>
+
+            <div class="data-safety-bar">
+              <span class="safety-label">Reports &amp; Backup:</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-export-csv">Export Filtered CSV</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-backup-json">Backup JSON</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-restore-json-trigger">Restore JSON</button>
+              <input type="file" id="restore-json-input" accept=".json,application/json" class="hidden">
+            </div>
+          </div>
+
+          <!-- Ledger Table -->
+          <div class="table-scroll">
+            <table class="data-table ledger-table" id="ledger-table">
+              <thead>
+                <tr>
+                  <th>Bill No.</th>
+                  <th>Date</th>
+                  <th>Firm</th>
+                  <th>Type</th>
+                  <th>Buyer Trader</th>
+                  <th>Commodities / Farmers</th>
+                  <th class="num-col">Qty (Qntl)</th>
+                  <th class="num-col">Goods Value</th>
+                  <th class="num-col">2% Comm.</th>
+                  <th class="num-col">0.60% APMC</th>
+                  <th class="num-col">Grand Total</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="ledger-empty-state" class="empty-state hidden">
+            <p><strong>No bills found.</strong></p>
+            <p class="empty-sub">Create a new Tax-Paid or Unpaid bill, or clear active filters.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Datalists for Autocomplete -->
+    <datalist id="buyer-suggestions"></datalist>
+    <datalist id="commodity-suggestions"></datalist>
+    <datalist id="farmer-suggestions"></datalist>
+
+    <!-- MODAL 1: FIRM SETTINGS -->
+    <div id="modal-firm-settings" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="firm-settings-title">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-header">
+          <h3 id="firm-settings-title">Firm Settings &amp; Bank Details</h3>
+          <button type="button" class="modal-close" data-close-modal="modal-firm-settings" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="modal-firm-tabs" role="tablist">
+          <button type="button" class="modal-tab-btn active" data-settings-firm="firm1" id="settings-tab-firm1">
+            Firm 1: M.C. Patil Traders
+          </button>
+          <button type="button" class="modal-tab-btn" data-settings-firm="firm2" id="settings-tab-firm2">
+            Firm 2: Patil &amp; Company
+          </button>
+        </div>
+
+        <form id="firm-settings-form" class="modal-body">
+          <div class="form-grid">
+            <div class="form-field col-span-2">
+              <label for="cfg-firm-name">Firm Name <span class="required-star">*</span></label>
+              <input type="text" id="cfg-firm-name" required>
+            </div>
+            <div class="form-field col-span-2">
+              <label for="cfg-firm-tagline">Subtitle / Tagline</label>
+              <input type="text" id="cfg-firm-tagline">
+            </div>
+            <div class="form-field col-span-2">
+              <label for="cfg-firm-address">Shop No. &amp; Address</label>
+              <input type="text" id="cfg-firm-address">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-gstin">GSTIN</label>
+              <input type="text" id="cfg-firm-gstin" class="uppercase-input" maxlength="15">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-state-code">State Code</label>
+              <input type="text" id="cfg-firm-state-code" maxlength="4">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-cell">Cell / Phone</label>
+              <input type="text" id="cfg-firm-cell">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-jurisdiction">Jurisdiction Line</label>
+              <input type="text" id="cfg-firm-jurisdiction">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-bank">Bank Name &amp; Branch</label>
+              <input type="text" id="cfg-firm-bank">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-ifsc">IFSC Code</label>
+              <input type="text" id="cfg-firm-ifsc" class="uppercase-input">
+            </div>
+            <div class="form-field">
+              <label for="cfg-firm-account">Account Number</label>
+              <input type="text" id="cfg-firm-account">
+            </div>
+            <div class="form-field">
+              <label for="cfg-next-tax-paid">Next Tax-Paid Bill No.</label>
+              <input type="number" id="cfg-next-tax-paid" min="1" step="1">
+            </div>
+            <div class="form-field">
+              <label for="cfg-next-unpaid">Next Unpaid Bill No.</label>
+              <input type="number" id="cfg-next-unpaid" min="1" step="1">
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="btn-reset-firm-defaults">Restore Firm Defaults</button>
+            <div class="modal-footer-right">
+              <button type="button" class="btn btn-outline" data-close-modal="modal-firm-settings">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Firm Settings</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- MODAL 2: A4 PRINT PREVIEW (This container stays visible during @media print) -->
+    <div id="modal-print-preview" class="modal-backdrop print-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="print-preview-title">
+      <div class="print-modal-shell">
+        <div class="print-toolbar no-print">
+          <div>
+            <h3 id="print-preview-title">A4 Bill Print Preview</h3>
+            <small id="print-preview-subtitle">Sedam APMC Invoice Layout</small>
+          </div>
+          <div class="print-toolbar-actions">
+            <button type="button" class="btn btn-primary" id="btn-do-print">&#128424; Print / Save as PDF</button>
+            <button type="button" class="btn btn-outline" data-close-modal="modal-print-preview">Close</button>
+          </div>
+        </div>
+
+        <div id="a4-sheet" class="a4-sheet">
+          <!-- Rendered dynamically by renderA4Invoice() -->
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 3: IN-PAGE CONFIRMATION (Delete Bill / Restore JSON) -->
+    <div id="modal-confirm" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="modal-dialog modal-sm">
+        <div class="modal-header">
+          <h3 id="confirm-modal-title">Confirm Action</h3>
+          <button type="button" class="modal-close" data-close-modal="modal-confirm" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p id="confirm-modal-message"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-confirm">Cancel</button>
+          <button type="button" class="btn btn-danger" id="btn-confirm-proceed">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container no-print" aria-live="polite"></div>
+  </div>
+</body>
+</html>

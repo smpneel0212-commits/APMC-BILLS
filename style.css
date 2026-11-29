@@ -327,6 +327,10 @@ body {
   gap: 16px;
 }
 
+.grid-two-cards.single-card {
+  grid-template-columns: 1fr;
+}
+
 /* Edit Banner */
 .edit-banner {
   background: #fffbeb;
@@ -812,6 +816,52 @@ input.readonly-num {
   padding: 5px 9px;
 }
 
+.discount-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.discount-control input.num-input {
+  width: 112px;
+}
+
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  min-height: 34px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.mode-btn.active {
+  background: var(--active-firm-color);
+  color: #ffffff;
+}
+
+.less-preview {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--danger);
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
 .unpaid-charges {
   background: #fffbeb;
   border: 1px solid #fcd34d;
@@ -1287,6 +1337,32 @@ input.readonly-num {
   border-bottom: 1px solid #111827;
 }
 
+.inv-party-single {
+  padding: 7px 9px;
+  border-bottom: 1px solid #111827;
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 8px 14px;
+}
+
+.inv-apmc-summary-box {
+  padding: 7px 9px;
+  border-right: 1px solid #111827;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.inv-apmc-note {
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 4px;
+  font-size: 10px;
+  color: #78350f;
+}
+
 .inv-box {
   padding: 7px 9px;
 }
@@ -1511,6 +1587,7 @@ input.readonly-num {
   .kpi-grid,
   .filters-grid,
   .inv-party-transport-grid,
+  .inv-party-single,
   .inv-bottom-split,
   .inv-footer-grid {
     grid-template-columns: 1fr;
@@ -1522,6 +1599,7 @@ input.readonly-num {
 
   .inv-box-left,
   .inv-freight-box,
+  .inv-apmc-summary-box,
   .inv-bank-box {
     border-right: none;
     border-bottom: 1px solid #111827;
@@ -1584,6 +1662,10 @@ input.readonly-num {
     grid-template-columns: 1fr 1fr !important;
   }
 
+  .inv-party-single {
+    grid-template-columns: 1.5fr 1fr 1fr !important;
+  }
+
   .inv-bottom-split {
     grid-template-columns: 1.05fr 0.95fr !important;
   }
@@ -1594,6 +1676,7 @@ input.readonly-num {
 
   .inv-box-left,
   .inv-freight-box,
+  .inv-apmc-summary-box,
   .inv-bank-box {
     border-right: 1px solid #111827 !important;
     border-bottom: none !important;

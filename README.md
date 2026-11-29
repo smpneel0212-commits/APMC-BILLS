@@ -15,14 +15,15 @@ A clean, responsive, pure client-side web application (`index.html`, `style.css`
    - Separate auto-incrementing Bill Numbers per Firm and per Bill Type (`Tax-Paid` and `Unpaid`).
 
 2. **Tax-Paid Bill (Trader-to-Trader Resale)**
-   - Complete physical bill fields: Buyer (`M/s.`, Place, GSTIN), Sales Through Broker, Lorry & Transport details, dynamic commodity line items (`Sl.No.`, `Name of the Commodity`, `Bags`, `Net Qty (Qntl)`, `Rate per Qntl`, `Value of Goods`), Lorry Freight box, Charges & Grand Total, Indian Rupees-in-words, Bank Details, Terms & Conditions (`E. & O.E.`), and Signatures.
+   - Buyer (`M/s.`, Place, GSTIN), simplified Transport & Dispatch (`Sales Through Broker`, `By Transport`, optional `Lorry No.`, `Destination`), dynamic commodity line items (`Sl.No.`, `Name of the Commodity`, `Bags`, `Net Qty (Qntl)`, `Rate per Qntl`, `Value of Goods`), Lorry Freight box, Charges & **Less / Discount** (in `₹` amount or `%` percentage), Grand Total, Indian Rupees-in-words, Bank Details, Terms & Conditions (`E. & O.E.`), and Signatures.
 
 3. **Unpaid Bill (Farmer Produce Sale)**
+   - Streamlined layout without transport/lorry or lorry freight sections.
    - Farmer-wise breakdown (`Farmer Name` column supporting multiple farmers' lots on one bill).
-   - Mandatory APMC calculations on Value of Goods:
+   - Mandatory APMC calculations on Value of Goods + optional **Less / Discount** (`₹` or `%`):
      - **APMC Trader Commission (2.00%)** = `Subtotal × 0.02`
      - **APMC Tax / Market Fee (0.60%)** = `Subtotal × 0.006`
-     - `Grand Total = Value of Goods + 2.00% Commission + 0.60% APMC Tax + Optional Additions − Less`
+     - `Grand Total = Value of Goods + 2.00% Commission + 0.60% APMC Tax + Optional Additions − Less/Discount`
 
 4. **Ledger, Reporting & A4 Printing**
    - Live KPI cards (Total Bills, Tax-Paid Sales, Unpaid Sales, 2.00% Trader Commission Earned, 0.60% APMC Tax Payable).

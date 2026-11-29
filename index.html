@@ -101,10 +101,10 @@
 
         <form id="bill-form" novalidate>
           <!-- Bill Metadata & Buyer Details -->
-          <div class="grid-two-cards">
+          <div class="grid-two-cards" id="top-details-grid">
             <div class="card">
               <div class="card-header">
-                <h3>1. Bill &amp; Buyer / Consignee Details</h3>
+                <h3 id="buyer-section-title">1. Bill &amp; Buyer / Consignee Details</h3>
                 <span class="type-pill-inline badge-tax-paid" id="form-type-pill">TAX PAID BILL</span>
               </div>
               <div class="form-grid">
@@ -134,8 +134,8 @@
               </div>
             </div>
 
-            <!-- Transport & Dispatch Details -->
-            <div class="card">
+            <!-- Transport & Dispatch Details (Simplified, Tax-Paid Only) -->
+            <div class="card" id="transport-card">
               <div class="card-header">
                 <h3>2. Transport &amp; Dispatch Details</h3>
               </div>
@@ -145,27 +145,15 @@
                   <input type="text" id="broker-name" placeholder="Broker name (if any)">
                 </div>
                 <div class="form-field">
-                  <label for="lorry-no">Lorry No.</label>
+                  <label for="transport-name">By Transport</label>
+                  <input type="text" id="transport-name" placeholder="Transport name (optional)">
+                </div>
+                <div class="form-field">
+                  <label for="lorry-no">Lorry / Vehicle No. (Optional)</label>
                   <input type="text" id="lorry-no" class="uppercase-input" placeholder="e.g., KA-32-AA-1234">
                 </div>
                 <div class="form-field">
-                  <label for="transport-name">By Transport</label>
-                  <input type="text" id="transport-name" placeholder="Transport company name">
-                </div>
-                <div class="form-field">
-                  <label for="lorry-owner">Name of the Lorry Owner</label>
-                  <input type="text" id="lorry-owner" placeholder="Lorry owner name">
-                </div>
-                <div class="form-field">
-                  <label for="engine-no">Engine No.</label>
-                  <input type="text" id="engine-no" class="uppercase-input" placeholder="Engine number">
-                </div>
-                <div class="form-field">
-                  <label for="chassis-no">Chassis No.</label>
-                  <input type="text" id="chassis-no" class="uppercase-input" placeholder="Chassis number">
-                </div>
-                <div class="form-field col-span-2">
-                  <label for="destination">Goods consigned on your risk from Sedam to</label>
+                  <label for="destination">Consigned from Sedam to</label>
                   <input type="text" id="destination" placeholder="Destination city / mandi">
                 </div>
               </div>
@@ -204,9 +192,9 @@
           </div>
 
           <!-- Bottom Split Summary: Lorry Freight & Totals -->
-          <div class="grid-two-cards">
-            <!-- Left: Lorry Freight Box -->
-            <div class="card">
+          <div class="grid-two-cards" id="bottom-summary-grid">
+            <!-- Left: Lorry Freight Box (Tax-Paid Only) -->
+            <div class="card" id="freight-card">
               <div class="card-header">
                 <h3>4. Lorry Freight Details</h3>
               </div>
@@ -230,10 +218,6 @@
                   <label for="freight-balance">Balance To Pay Rs.</label>
                   <input type="text" id="freight-balance" class="readonly-num" readonly value="₹0.00">
                 </div>
-                <div class="form-field col-span-2">
-                  <label for="driver-name">Lorry Driver's Name</label>
-                  <input type="text" id="driver-name" placeholder="Driver full name">
-                </div>
               </div>
               <p class="delivery-note">
                 &#9432; Standard Delivery Note on Bill:
@@ -244,7 +228,7 @@
             <!-- Right: Charges, APMC Commission/Tax & Grand Total -->
             <div class="card totals-card">
               <div class="card-header">
-                <h3>5. Charges &amp; Grand Total</h3>
+                <h3 id="totals-section-title">5. Charges &amp; Grand Total</h3>
               </div>
               <div class="calc-rows">
                 <div class="calc-row">
@@ -264,7 +248,7 @@
                   </div>
                 </div>
 
-                <div class="calc-row calc-input-row">
+                <div class="calc-row calc-input-row" id="row-add-lorry-adv">
                   <label for="charge-lorry-adv" class="calc-label">
                     Add Lorry F. Adv.
                     <button type="button" class="btn-link hidden" id="btn-sync-lorry-adv" title="Copy from Lorry Freight Advance">
@@ -290,8 +274,17 @@
                 </div>
 
                 <div class="calc-row calc-input-row">
-                  <label for="charge-less" class="calc-label">Less</label>
-                  <input type="number" id="charge-less" class="num-input" step="0.01" min="0" value="0">
+                  <label for="charge-less" class="calc-label">
+                    Less / Discount
+                    <span class="less-preview hidden tabular" id="less-computed-preview"></span>
+                  </label>
+                  <div class="discount-control">
+                    <div class="mode-toggle" role="group" aria-label="Discount Mode">
+                      <button type="button" class="mode-btn active" id="btn-less-amount" data-less-mode="amount" title="Discount in Rupees">&#8377;</button>
+                      <button type="button" class="mode-btn" id="btn-less-percent" data-less-mode="percent" title="Discount in Percentage">%</button>
+                    </div>
+                    <input type="number" id="charge-less" class="num-input" step="0.01" min="0" value="0">
+                  </div>
                 </div>
 
                 <div class="calc-row calc-grand-total">

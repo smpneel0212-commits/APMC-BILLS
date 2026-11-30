@@ -8,6 +8,7 @@
   'use strict';
 
   const STORAGE_KEY = 'apmc_billing_portal_v1';
+  const PENDING_BILL_HANDOFF_KEY = 'gtco_pending_bill_handoff_v1';
   const GTCO_STORAGE_KEYS = [
     'gtco_stock_tracker_v6',
     'gtco_stock_tracker_v5',
@@ -156,7 +157,10 @@
       bags: '',
       netQty: '',
       rate: '',
-      gtcoLotId: ''
+      gtcoLotId: '',
+      gtcoTargetType: '',
+      gtcoTargetId: '',
+      gtcoUnitKg: ''
     };
   }
 
@@ -380,6 +384,10 @@
     editModeBanner: document.getElementById('edit-mode-banner'),
     editBannerLabel: document.getElementById('edit-banner-label'),
     btnCancelEdit: document.getElementById('btn-cancel-edit'),
+
+    gtcoHandoffBanner: document.getElementById('gtco-handoff-banner'),
+    gtcoHandoffLabel: document.getElementById('gtco-handoff-label'),
+    btnClearHandoff: document.getElementById('btn-clear-handoff'),
 
     activeFirmBadge: document.getElementById('active-firm-badge'),
     bannerFirmName: document.getElementById('banner-firm-name'),
@@ -840,6 +848,8 @@
 
     els.editModeBanner.classList.add('hidden');
     els.editBannerLabel.textContent = '';
+    els.gtcoHandoffBanner.classList.add('hidden');
+    els.gtcoHandoffLabel.textContent = '';
     els.btnSaveBill.textContent = 'Save Bill';
     els.btnSavePrint.textContent = 'Save & Print A4';
 
@@ -900,7 +910,10 @@
     const totals = computeBillTotals(cleanedDraft);
     const itemsWithMeta = totals.computedItems.map((ci, idx) => ({
       ...ci,
-      gtcoLotId: String((validItems[idx] && validItems[idx].gtcoLotId) || '').trim()
+      gtcoLotId: String((validItems[idx] && validItems[idx].gtcoLotId) || '').trim(),
+      gtcoTargetType: String((validItems[idx] && validItems[idx].gtcoTargetType) || '').trim(),
+      gtcoTargetId: String((validItems[idx] && validItems[idx].gtcoTargetId) || '').trim(),
+      gtcoUnitKg: parseNum(validItems[idx] && validItems[idx].gtcoUnitKg) || 0
     }));
     const firmSnapshot = { ...getActiveFirm() };
 
@@ -964,8 +977,11 @@
     }
 
     saveState();
+    const syncedLots = syncBillToGtcoStockTracker(newBill);
+    try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (e) { /* ignore */ }
     refreshAllDerivedViews();
-    showToast(`Saved Bill #${newBill.billNo} (${newBill.billType === 'unpaid' ? 'Unpaid' : 'Tax Paid'}).`);
+    const syncSuffix = syncedLots > 0 ? ` & synced ${syncedLots} lot(s) to GTCO Stock Tracker` : '';
+    showToast(`Saved Bill #${newBill.billNo} (${newBill.billType === 'unpaid' ? 'Unpaid' : 'Tax Paid'})${syncSuffix}.`);
     resetBillForm({ keepFirm: true, keepType: true });
 
     if (openPrintAfter) {
@@ -1799,6 +1815,8 @@
       entries.push({
         uid: `lot_${lot.lotId}`,
         sourceKind: 'inward',
+        targetType: 'farmer',
+        targetId: lot.lotId || '',
         lotId: lot.lotId || '—',
         farmerName,
         farmerSub,
@@ -1837,6 +1855,8 @@
       entries.push({
         uid: `shop_${sl.id || sl.shopLotId}`,
         sourceKind: 'shop',
+        targetType: 'shop',
+        targetId: sl.id || '',
         lotId: sl.shopLotId || '—',
         farmerName: 'SHOP OWNER (50kg Conv.)',
         farmerSub: 'Converted Loose Stock',
@@ -2010,6 +2030,9 @@
     targetRow.bags = entry.bags > 0 ? String(entry.bags) : '';
     targetRow.netQty = entry.netQtyQntl > 0 ? String(entry.netQtyQntl) : '';
     targetRow.gtcoLotId = entry.lotId;
+    targetRow.gtcoTargetType = entry.targetType || '';
+    targetRow.gtcoTargetId = entry.targetId || '';
+    targetRow.gtcoUnitKg = entry.unitKg || 50;
 
     if (entry.ratePerQtl > 0 && !parseNum(targetRow.rate)) {
       targetRow.rate = String(entry.ratePerQtl);
@@ -2030,6 +2053,363 @@
     }
 
     showToast(`Auto-filled Lot ${entry.lotId}: ${entry.farmerName} · ${entry.commodityName} (${formatBags(entry.bags)} bags / ${formatQty(entry.netQtyQntl)} Qntl).`);
+  }
+
+  function applyIncomingGtcoHandoff() {
+    const params = new URLSearchParams(window.location.search || '');
+    let handoff = null;
+
+    if (params.get('from') === 'gtco') {
+      handoff = {
+        targetType: params.get('targetType') || '',
+        targetId: params.get('targetId') || '',
+        lotId: params.get('lotId') || '',
+        shopId: params.get('shopId') || '',
+        firmId: params.get('firmId') === 'firm2' ? 'firm2' : 'firm1',
+        billType: params.get('billType') === 'tax_paid' ? 'tax_paid' : 'unpaid',
+        sourceType: params.get('sourceType') || 'farmer',
+        farmer: params.get('farmer') || '',
+        commodity: params.get('commodity') || '',
+        bags: params.get('bags') || '',
+        netQty: params.get('netQty') || '',
+        unitKg: parseNum(params.get('unitKg')) || 50
+      };
+    } else {
+      try {
+        const raw = localStorage.getItem(PENDING_BILL_HANDOFF_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.lotId) handoff = parsed;
+        }
+      } catch (err) {
+        // Ignore storage parse failure
+      }
+    }
+
+    if (!handoff) return;
+
+    try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (err) { /* ignore */ }
+
+    state.activeFirmId = handoff.firmId === 'firm2' ? 'firm2' : 'firm1';
+    currentBillType = handoff.billType === 'tax_paid' ? 'tax_paid' : 'unpaid';
+    billNoManuallyEdited = false;
+
+    formItems = [{
+      id: createRowId(),
+      commodity: handoff.commodity || '',
+      farmerName: handoff.farmer || '',
+      bags: handoff.bags ? String(handoff.bags) : '',
+      netQty: handoff.netQty ? String(handoff.netQty) : '',
+      rate: '',
+      gtcoLotId: handoff.lotId || '',
+      gtcoTargetType: handoff.targetType || '',
+      gtcoTargetId: handoff.targetId || '',
+      gtcoUnitKg: handoff.unitKg || 50
+    }];
+
+    renderFirmUI();
+    setBillType(currentBillType);
+    els.billNo.value = String(getNextBillNo(state.activeFirmId, currentBillType));
+    recalculateFormTotals();
+
+    els.gtcoHandoffLabel.textContent =
+      `Lot ${handoff.lotId} · ${handoff.farmer || 'Stock'} · ${handoff.commodity} (${handoff.bags || 0} Bags / ${handoff.netQty || 0} Qntl) — Enter Buyer & Rate and click Save Bill.`;
+    els.gtcoHandoffBanner.classList.remove('hidden');
+
+    if (params.get('from') === 'gtco' && window.history && window.history.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    setTimeout(() => {
+      if (els.buyerName) els.buyerName.focus();
+    }, 60);
+    showToast(`Loaded Lot ${handoff.lotId} from GTCO Stock Tracker.`);
+  }
+
+  function nextSplitLotCode(baseCode, list, field) {
+    const cleanBase = String(baseCode || '').replace(/-(?:T|S)\d+$/, '');
+    let n = 1;
+    while (list.some((x) => x && x[field] === `${cleanBase}-S${n}`)) {
+      n += 1;
+    }
+    return `${cleanBase}-S${n}`;
+  }
+
+  function syncBillToGtcoStockTracker(savedBill) {
+    const gtcoItems = (savedBill.items || []).filter((item) => item && item.gtcoLotId);
+    if (gtcoItems.length === 0) return 0;
+
+    const loaded = loadGtcoRawState();
+    if (!loaded || !loaded.data) return 0;
+
+    const gtco = loaded.data;
+    if (!gtco.masters) gtco.masters = {};
+    if (!Array.isArray(gtco.masters.buyers)) gtco.masters.buyers = [];
+    if (!Array.isArray(gtco.sales)) gtco.sales = [];
+    if (!Array.isArray(gtco.inwardLots)) gtco.inwardLots = [];
+    if (!Array.isArray(gtco.shopStockLots)) gtco.shopStockLots = [];
+
+    const buyerNameClean = String(savedBill.buyerName || '').trim();
+    let buyer = gtco.masters.buyers.find(
+      (b) => String(b.name || '').trim().toLowerCase() === buyerNameClean.toLowerCase()
+    );
+    if (!buyer) {
+      buyer = {
+        id: 'buy_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+        name: buyerNameClean,
+        contact: savedBill.buyerPlace || '',
+        license: savedBill.buyerGstin || ''
+      };
+      gtco.masters.buyers.unshift(buyer);
+    }
+
+    const soldDateTime = `${savedBill.date || getTodayISO()}T12:00`;
+    let syncedCount = 0;
+
+    gtcoItems.forEach((item) => {
+      const lotId = item.gtcoLotId;
+      const isShopLot = item.gtcoTargetType === 'shop' || String(lotId).startsWith('SL-');
+
+      if (isShopLot) {
+        const sl = gtco.shopStockLots.find(
+          (s) => (item.gtcoTargetId && s.id === item.gtcoTargetId) || s.shopLotId === lotId
+        );
+        if (!sl || sl.status === 'Sold') return;
+
+        const availBags = parseNum(sl.bags);
+        const unitKg = parseNum(sl.bagSizeKg) || item.gtcoUnitKg || 50;
+        const sellBags = Math.min(availBags, Math.max(1, Math.round(item.bags) || availBags));
+        if (sellBags <= 0) return;
+
+        const totalPayable = item.value > 0 ? item.value : round2((sellBags * unitKg * item.rate) / 100);
+        const isPartial = sellBags < availBags;
+
+        if (isPartial) {
+          const soldCode = nextSplitLotCode(sl.shopLotId, gtco.shopStockLots, 'shopLotId');
+          const soldKg = round2(sellBags * unitKg);
+          const remBags = availBags - sellBags;
+          const remKg = round2(remBags * unitKg);
+
+          const soldChild = {
+            id: 'shoplot_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            shopLotId: soldCode,
+            parentShopLotId: sl.shopLotId,
+            dateTime: sl.dateTime,
+            shopId: sl.shopId,
+            originShopId: sl.originShopId || sl.shopId,
+            locationId: sl.locationId,
+            commodityId: sl.commodityId,
+            bags: sellBags,
+            bagSizeKg: unitKg,
+            totalKg: soldKg,
+            status: 'Sold',
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable,
+            soldDateTime,
+            movementHistory: JSON.parse(JSON.stringify(sl.movementHistory || []))
+          };
+          sl.bags = remBags;
+          sl.totalKg = remKg;
+
+          const origConv = (gtco.looseConversions || []).find((c) => c.shopLotId === sl.shopLotId);
+          if (origConv) {
+            origConv.bagsConverted = remBags;
+            origConv.kgUsed = remKg;
+            gtco.looseConversions.unshift({
+              id: 'conv_' + Date.now().toString(36),
+              dateTime: origConv.dateTime,
+              commodityId: sl.commodityId,
+              shopId: sl.shopId,
+              bagsConverted: sellBags,
+              bagSizeKg: unitKg,
+              kgUsed: soldKg,
+              shopLotId: soldCode
+            });
+          }
+
+          gtco.shopStockLots.unshift(soldChild);
+          gtco.sales.unshift({
+            id: 'sale_shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            ownerType: 'shop',
+            shopId: sl.shopId,
+            shopLotRefId: soldChild.id,
+            lotId: soldCode,
+            parentLotId: sl.shopLotId,
+            isSplitSale: true,
+            farmerId: '',
+            commodityId: sl.commodityId,
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            dateTime: soldDateTime,
+            soldBags: sellBags,
+            bagSizeKg: unitKg,
+            residualLooseKg: 0,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable
+          });
+        } else {
+          sl.status = 'Sold';
+          sl.buyerId = buyer.id;
+          sl.billNumber = savedBill.billNo;
+          sl.ratePerQtl = item.rate;
+          sl.totalBuyerPayable = totalPayable;
+          sl.soldDateTime = soldDateTime;
+
+          gtco.sales.unshift({
+            id: 'sale_shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            ownerType: 'shop',
+            shopId: sl.shopId,
+            shopLotRefId: sl.id,
+            lotId: sl.shopLotId,
+            farmerId: '',
+            commodityId: sl.commodityId,
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            dateTime: soldDateTime,
+            soldBags: sellBags,
+            bagSizeKg: unitKg,
+            residualLooseKg: 0,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable
+          });
+        }
+        syncedCount += 1;
+      } else {
+        const lot = gtco.inwardLots.find((l) => l.lotId === lotId);
+        if (!lot || lot.status === 'Sold') return;
+
+        const outwardBags = (gtco.outwardDispatches || [])
+          .filter((o) => o && o.lotId === lot.lotId)
+          .reduce((sum, o) => sum + parseNum(o.bags), 0);
+        const baseBags = lot.status === 'Weighed (Not Sold)' && parseNum(lot.weighedBags) > 0
+          ? parseNum(lot.weighedBags)
+          : parseNum(lot.unweighedBags);
+        const availBags = Math.max(0, round2(baseBags - outwardBags));
+        if (availBags <= 0) return;
+
+        const unitKg = parseNum(lot.weighUnitKg) || item.gtcoUnitKg || 50;
+        const sellBags = Math.min(availBags, Math.max(1, Math.round(item.bags) || availBags));
+        const totalPayable = item.value > 0 ? item.value : round2((sellBags * unitKg * item.rate) / 100);
+        const isPartial = sellBags < availBags;
+
+        if (isPartial) {
+          const soldLotId = nextSplitLotCode(lot.lotId, gtco.inwardLots, 'lotId');
+          const origRaw = parseNum(lot.unweighedBags) || availBags;
+          const origWeighed = parseNum(lot.weighedBags) || availBags;
+          const rawMoved = Math.min(origRaw, Math.max(sellBags, Math.round((sellBags / Math.max(1, origWeighed)) * origRaw * 10) / 10));
+
+          const soldChildLot = {
+            lotId: soldLotId,
+            parentLotId: lot.lotId,
+            originShopId: lot.originShopId || lot.currentShopId,
+            currentShopId: lot.currentShopId,
+            sourceType: lot.sourceType || 'farmer',
+            farmerId: lot.farmerId || '',
+            purchaseSource: lot.purchaseSource || '',
+            purchaseRatePerQtl: lot.purchaseRatePerQtl || 0,
+            commodityId: lot.commodityId,
+            unweighedBags: rawMoved,
+            arrivalDateTime: lot.arrivalDateTime,
+            locationId: lot.locationId,
+            status: 'Sold',
+            weighedBags: sellBags,
+            weighUnitKg: unitKg,
+            residualLooseKg: 0,
+            weighedDateTime: lot.weighedDateTime || soldDateTime,
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable,
+            soldDateTime,
+            movementHistory: JSON.parse(JSON.stringify(lot.movementHistory || []))
+          };
+
+          lot.weighedBags = Math.max(0, origWeighed - sellBags);
+          lot.unweighedBags = Math.max(lot.weighedBags, Math.round((origRaw - rawMoved) * 10) / 10);
+          if (lot.status === 'Stored (Unweighed)') {
+            lot.status = 'Weighed (Not Sold)';
+          }
+
+          gtco.inwardLots.unshift(soldChildLot);
+          gtco.sales.unshift({
+            id: 'sale_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            ownerType: 'farmer',
+            shopId: lot.currentShopId,
+            sourceType: lot.sourceType || 'farmer',
+            purchaseSource: lot.purchaseSource || '',
+            lotId: soldLotId,
+            parentLotId: lot.lotId,
+            isSplitSale: true,
+            farmerId: lot.farmerId || '',
+            commodityId: lot.commodityId,
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            dateTime: soldDateTime,
+            soldBags: sellBags,
+            bagSizeKg: unitKg,
+            residualLooseKg: 0,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable
+          });
+        } else {
+          lot.status = 'Sold';
+          lot.weighedBags = sellBags;
+          lot.weighUnitKg = unitKg;
+          lot.weighedDateTime = lot.weighedDateTime || soldDateTime;
+          lot.buyerId = buyer.id;
+          lot.billNumber = savedBill.billNo;
+          lot.ratePerQtl = item.rate;
+          lot.totalBuyerPayable = totalPayable;
+          lot.soldDateTime = soldDateTime;
+
+          if (!Array.isArray(lot.movementHistory)) lot.movementHistory = [];
+          lot.movementHistory.push({
+            id: 'mv_' + Date.now().toString(36),
+            dateTime: soldDateTime,
+            action: 'Sold to Buyer',
+            fromShopId: lot.currentShopId,
+            fromLocationId: lot.locationId,
+            toShopId: lot.currentShopId,
+            toLocationId: lot.locationId,
+            bags: sellBags,
+            reason: `Sold to ${buyer.name} via APMC-BILLS (Bill #${savedBill.billNo})`,
+            vehicleNo: '',
+            notes: ''
+          });
+
+          gtco.sales.unshift({
+            id: 'sale_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            ownerType: 'farmer',
+            shopId: lot.currentShopId,
+            sourceType: lot.sourceType || 'farmer',
+            purchaseSource: lot.purchaseSource || '',
+            lotId: lot.lotId,
+            farmerId: lot.farmerId || '',
+            commodityId: lot.commodityId,
+            buyerId: buyer.id,
+            billNumber: savedBill.billNo,
+            dateTime: soldDateTime,
+            soldBags: sellBags,
+            bagSizeKg: unitKg,
+            residualLooseKg: lot.residualLooseKg || 0,
+            ratePerQtl: item.rate,
+            totalBuyerPayable: totalPayable
+          });
+        }
+        syncedCount += 1;
+      }
+    });
+
+    if (syncedCount > 0) {
+      try {
+        localStorage.setItem(loaded.key, JSON.stringify(gtco));
+      } catch (err) {
+        return 0;
+      }
+    }
+    return syncedCount;
   }
 
   function handleImportGtcoJsonFile(file) {
@@ -2085,8 +2465,12 @@
     els.btnLessAmount.addEventListener('click', () => setLessMode('amount'));
     els.btnLessPercent.addEventListener('click', () => setLessMode('percent'));
 
-    // Cancel Edit
+    // Cancel Edit & Clear GTCO Handoff
     els.btnCancelEdit.addEventListener('click', () => resetBillForm({ keepFirm: true, keepType: true }));
+    els.btnClearHandoff.addEventListener('click', () => {
+      try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (e) { /* ignore */ }
+      resetBillForm({ keepFirm: true, keepType: true });
+    });
 
     // Track manual edits on Bill No.
     els.billNo.addEventListener('input', () => {
@@ -2296,6 +2680,7 @@
     loadState();
     attachEvents();
     resetBillForm({ keepFirm: true, keepType: true });
+    applyIncomingGtcoHandoff();
     refreshAllDerivedViews();
   }
 

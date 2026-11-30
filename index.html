@@ -38,6 +38,9 @@
             </button>
           </div>
 
+          <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" class="btn btn-stock" id="btn-back-to-gtco" title="Back to GTCO Stock Tracker">
+            &#8592; GTCO Stock
+          </a>
           <button type="button" class="btn btn-outline" id="btn-open-firm-settings">
             <span aria-hidden="true">&#9881;</span> Firm Settings
           </button>
@@ -69,6 +72,17 @@
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="btn-cancel-edit">
             Cancel Edit &amp; Start New Bill
+          </button>
+        </div>
+
+        <!-- Incoming GTCO Stock Handoff Banner -->
+        <div id="gtco-handoff-banner" class="handoff-banner hidden" role="status">
+          <div class="handoff-banner-text">
+            <strong>&#128230; Loaded from GTCO Stock Tracker:</strong>
+            <span id="gtco-handoff-label"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-clear-handoff">
+            Clear &amp; Start Blank
           </button>
         </div>
 

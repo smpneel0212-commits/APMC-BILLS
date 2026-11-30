@@ -8,6 +8,12 @@
   'use strict';
 
   const STORAGE_KEY = 'apmc_billing_portal_v1';
+  const GTCO_STORAGE_KEYS = [
+    'gtco_stock_tracker_v6',
+    'gtco_stock_tracker_v5',
+    'gtco_stock_tracker_v4',
+    'gtco_stock_tracker_v3'
+  ];
   const DEFAULT_COMMODITIES = [
     'Tur (Pigeon Pea)',
     'Moong',
@@ -62,10 +68,10 @@
   let currentLessMode = 'amount'; // 'amount' | 'percent'
   let editingBillId = null;
   let billNoManuallyEdited = false;
-  let freightTotalManuallyEdited = false;
   let settingsFirmId = 'firm1';
   let pendingConfirmAction = null;
   let formItems = [];
+  let gtcoPickerTargetRowId = null; // null => auto-select empty/new row
 
   /* ------------------------------------------------------------------------
      Utility & Formatting Helpers
@@ -149,7 +155,8 @@
       farmerName: '',
       bags: '',
       netQty: '',
-      rate: ''
+      rate: '',
+      gtcoLotId: ''
     };
   }
 
@@ -269,15 +276,7 @@
     const commission = isUnpaid ? round2(subtotal * 0.02) : 0;
     const apmcTax = isUnpaid ? round2(subtotal * 0.006) : 0;
 
-    const freightPerQntl = isUnpaid ? 0 : Math.max(0, parseNum(draft.freightPerQntl));
-    const freightAdvance = isUnpaid ? 0 : Math.max(0, parseNum(draft.freightAdvance));
-    const freightTotal = isUnpaid
-      ? 0
-      : (draft.freightManual
-          ? round2(Math.max(0, parseNum(draft.freightTotal)))
-          : round2(totalQty * freightPerQntl));
-    const freightBalance = round2(freightTotal - freightAdvance);
-
+    // Preserve legacy lorry charges only if present on older saved Tax-Paid records
     const addLorryAdv = isUnpaid ? 0 : Math.max(0, parseNum(draft.addLorryAdv));
     const phonePostage = Math.max(0, parseNum(draft.phonePostage));
     const others = Math.max(0, parseNum(draft.others));
@@ -301,10 +300,6 @@
       subtotal,
       commission,
       apmcTax,
-      freightPerQntl,
-      freightTotal,
-      freightAdvance,
-      freightBalance,
       addLorryAdv,
       phonePostage,
       others,
@@ -397,43 +392,30 @@
     formTypePill: document.getElementById('form-type-pill'),
 
     billForm: document.getElementById('bill-form'),
-    topDetailsGrid: document.getElementById('top-details-grid'),
-    transportCard: document.getElementById('transport-card'),
-    bottomSummaryGrid: document.getElementById('bottom-summary-grid'),
-    freightCard: document.getElementById('freight-card'),
-    rowAddLorryAdv: document.getElementById('row-add-lorry-adv'),
     totalsSectionTitle: document.getElementById('totals-section-title'),
 
     billNo: document.getElementById('bill-no'),
     billNoHint: document.getElementById('bill-no-hint'),
     billDate: document.getElementById('bill-date'),
+    brokerFieldWrap: document.getElementById('broker-field-wrap'),
     buyerName: document.getElementById('buyer-name'),
     buyerPlace: document.getElementById('buyer-place'),
     buyerGstin: document.getElementById('buyer-gstin'),
     brokerName: document.getElementById('broker-name'),
-    lorryNo: document.getElementById('lorry-no'),
-    transportName: document.getElementById('transport-name'),
-    destination: document.getElementById('destination'),
 
     itemsSectionTitle: document.getElementById('items-section-title'),
     itemsSectionSubtitle: document.getElementById('items-section-subtitle'),
+    btnOpenGtcoStock: document.getElementById('btn-open-gtco-stock'),
+    gtcoStockCountBadge: document.getElementById('gtco-stock-count-badge'),
     btnAddRow: document.getElementById('btn-add-row'),
     itemsThead: document.getElementById('items-thead'),
     itemsTbody: document.getElementById('items-tbody'),
     itemsTfoot: document.getElementById('items-tfoot'),
 
-    freightPerQntl: document.getElementById('freight-per-qntl'),
-    freightTotal: document.getElementById('freight-total'),
-    freightModeHint: document.getElementById('freight-mode-hint'),
-    freightAdvance: document.getElementById('freight-advance'),
-    freightBalance: document.getElementById('freight-balance'),
-
     calcSubtotal: document.getElementById('calc-subtotal'),
     unpaidChargesRows: document.getElementById('unpaid-charges-rows'),
     calcCommission: document.getElementById('calc-commission'),
     calcApmcTax: document.getElementById('calc-apmc-tax'),
-    chargeLorryAdv: document.getElementById('charge-lorry-adv'),
-    btnSyncLorryAdv: document.getElementById('btn-sync-lorry-adv'),
     chargePhonePostage: document.getElementById('charge-phone-postage'),
     chargeOthers: document.getElementById('charge-others'),
     calcPreLessTotal: document.getElementById('calc-pre-less-total'),
@@ -443,6 +425,20 @@
     chargeLess: document.getElementById('charge-less'),
     calcGrandTotal: document.getElementById('calc-grand-total'),
     calcAmountWords: document.getElementById('calc-amount-words'),
+
+    modalGtcoStock: document.getElementById('modal-gtco-stock'),
+    gtcoTargetRowLabel: document.getElementById('gtco-target-row-label'),
+    btnRefreshGtcoStock: document.getElementById('btn-refresh-gtco-stock'),
+    gtcoSyncStatus: document.getElementById('gtco-sync-status'),
+    gtcoSearch: document.getElementById('gtco-search'),
+    gtcoFilterShop: document.getElementById('gtco-filter-shop'),
+    gtcoFilterStatus: document.getElementById('gtco-filter-status'),
+    gtcoStockTbody: document.getElementById('gtco-stock-tbody'),
+    gtcoEmptyState: document.getElementById('gtco-empty-state'),
+    gtcoEmptyTitle: document.getElementById('gtco-empty-title'),
+    gtcoSyncKeyInfo: document.getElementById('gtco-sync-key-info'),
+    btnImportGtcoJson: document.getElementById('btn-import-gtco-json'),
+    gtcoJsonInput: document.getElementById('gtco-json-input'),
 
     btnResetForm: document.getElementById('btn-reset-form'),
     btnPreviewDraft: document.getElementById('btn-preview-draft'),
@@ -648,22 +644,16 @@
       : 'TAX PAID BILL';
     els.formTypePill.className = `type-pill-inline ${isUnpaid ? 'badge-unpaid' : 'badge-tax-paid'}`;
 
-    // Hide transport & lorry freight sections completely on Unpaid bills
-    els.transportCard.classList.toggle('hidden', isUnpaid);
-    els.topDetailsGrid.classList.toggle('single-card', isUnpaid);
-    els.freightCard.classList.toggle('hidden', isUnpaid);
-    els.bottomSummaryGrid.classList.toggle('single-card', isUnpaid);
-    els.rowAddLorryAdv.classList.toggle('hidden', isUnpaid);
+    // Keep Sales Through Broker optional on Tax-Paid only (no transport or lorry details)
+    els.brokerFieldWrap.classList.toggle('hidden', isUnpaid);
 
     els.itemsSectionTitle.textContent = isUnpaid
       ? '2. Farmer-Wise Commodity Line Items'
-      : '3. Commodity Line Items';
-    els.totalsSectionTitle.textContent = isUnpaid
-      ? '3. Charges & Grand Total'
-      : '5. Charges & Grand Total';
+      : '2. Commodity Line Items';
+    els.totalsSectionTitle.textContent = '3. Charges & Grand Total';
     els.itemsSectionSubtitle.textContent = isUnpaid
-      ? 'Supports multiple farmers\' lots · Adds 2.00% Trader Commission & 0.60% APMC Tax'
-      : 'Value of Goods = Net Qty (Qntl) × Rate per Qntl (₹)';
+      ? 'Supports multiple farmers\' lots · Adds 2.00% Trader Commission & 0.60% APMC Tax · Manual or GTCO Stock'
+      : 'Value of Goods = Net Qty (Qntl) × Rate per Qntl (₹) · Manual or GTCO Stock';
     els.btnAddRow.textContent = isUnpaid ? '+ Add Farmer Row' : '+ Add Row';
 
     els.unpaidChargesRows.classList.toggle('hidden', !isUnpaid);
@@ -694,7 +684,7 @@
     els.itemsThead.innerHTML = `
       <tr>
         <th class="center-col" style="width: 56px;">Sl.No.</th>
-        <th style="min-width: 190px;">Name of the Commodity</th>
+        <th style="min-width: 230px;">Name of the Commodity</th>
         ${isUnpaid ? '<th style="min-width: 170px;">Farmer Name</th>' : ''}
         <th class="num-col" style="width: 105px;">Bags</th>
         <th class="num-col" style="width: 130px;">Net Qty (Qntl)</th>
@@ -713,8 +703,12 @@
       tr.innerHTML = `
         <td class="center-col tabular">${index + 1}</td>
         <td>
-          <input type="text" class="item-input" data-field="commodity" list="commodity-suggestions"
-                 value="${escapeHTML(item.commodity)}" placeholder="e.g., Tur (Pigeon Pea)" autocomplete="off">
+          <div class="item-cell-wrap">
+            <input type="text" class="item-input" data-field="commodity" list="commodity-suggestions"
+                   value="${escapeHTML(item.commodity)}" placeholder="e.g., Tur (Pigeon Pea)" autocomplete="off">
+            <button type="button" class="btn-pick-row" title="Select from GTCO Stock Tracker">&#128230; Stock</button>
+          </div>
+          ${item.gtcoLotId ? `<span class="lot-tag-inline">GTCO Lot: ${escapeHTML(item.gtcoLotId)}${!isUnpaid && item.farmerName ? ` · ${escapeHTML(item.farmerName)}` : ''}</span>` : ''}
         </td>
         ${isUnpaid ? `
         <td>
@@ -808,15 +802,8 @@
       buyerPlace: String(els.buyerPlace.value || '').trim(),
       buyerGstin: String(els.buyerGstin.value || '').trim().toUpperCase(),
       brokerName: isUnpaid ? '' : String(els.brokerName.value || '').trim(),
-      lorryNo: isUnpaid ? '' : String(els.lorryNo.value || '').trim().toUpperCase(),
-      transportName: isUnpaid ? '' : String(els.transportName.value || '').trim(),
-      destination: isUnpaid ? '' : String(els.destination.value || '').trim(),
       items: formItems.map((item) => ({ ...item })),
-      freightPerQntl: isUnpaid ? 0 : parseNum(els.freightPerQntl.value),
-      freightTotal: isUnpaid ? 0 : parseNum(els.freightTotal.value),
-      freightManual: isUnpaid ? false : freightTotalManuallyEdited,
-      freightAdvance: isUnpaid ? 0 : parseNum(els.freightAdvance.value),
-      addLorryAdv: isUnpaid ? 0 : parseNum(els.chargeLorryAdv.value),
+      addLorryAdv: 0,
       phonePostage: parseNum(els.chargePhonePostage.value),
       others: parseNum(els.chargeOthers.value),
       lessMode: currentLessMode,
@@ -827,19 +814,6 @@
   function recalculateFormTotals() {
     const draft = readFormDraft();
     const totals = computeBillTotals(draft);
-
-    if (!freightTotalManuallyEdited) {
-      els.freightTotal.value = totals.freightTotal ? totals.freightTotal.toFixed(2) : '0';
-      els.freightModeHint.textContent = 'Auto: Qty × Rate';
-    } else {
-      els.freightModeHint.textContent = 'Manual override';
-    }
-
-    els.freightBalance.value = formatINR(totals.freightBalance);
-
-    // Offer 1-click copy if user filled Lorry Freight Advance > 0 on Tax-Paid bills
-    const showSync = draft.billType !== 'unpaid' && totals.freightAdvance > 0 && Math.abs(totals.addLorryAdv - totals.freightAdvance) > 0.009;
-    els.btnSyncLorryAdv.classList.toggle('hidden', !showSync);
 
     if (totals.lessMode === 'percent' && totals.lessPercent > 0) {
       els.lessComputedPreview.textContent = `= -${formatINR(totals.less)}`;
@@ -862,7 +836,6 @@
   function resetBillForm({ keepFirm = true, keepType = true } = {}) {
     editingBillId = null;
     billNoManuallyEdited = false;
-    freightTotalManuallyEdited = false;
     currentLessMode = 'amount';
 
     els.editModeBanner.classList.add('hidden');
@@ -875,10 +848,6 @@
 
     els.billForm.reset();
     els.billDate.value = getTodayISO();
-    els.freightPerQntl.value = '0';
-    els.freightTotal.value = '0';
-    els.freightAdvance.value = '0';
-    els.chargeLorryAdv.value = '0';
     els.chargePhonePostage.value = '0';
     els.chargeOthers.value = '0';
     els.chargeLess.value = '0';
@@ -929,12 +898,15 @@
 
     const cleanedDraft = { ...draft, items: validItems };
     const totals = computeBillTotals(cleanedDraft);
+    const itemsWithMeta = totals.computedItems.map((ci, idx) => ({
+      ...ci,
+      gtcoLotId: String((validItems[idx] && validItems[idx].gtcoLotId) || '').trim()
+    }));
     const firmSnapshot = { ...getActiveFirm() };
 
     return {
       ...cleanedDraft,
-      items: totals.computedItems,
-      freightTotal: totals.freightTotal,
+      items: itemsWithMeta,
       totals,
       firmSnapshot
     };
@@ -1037,7 +1009,6 @@
 
     editingBillId = bill.id;
     billNoManuallyEdited = true;
-    freightTotalManuallyEdited = Boolean(bill.freightManual);
 
     state.activeFirmId = bill.firmId === 'firm2' ? 'firm2' : 'firm1';
     currentBillType = bill.billType === 'unpaid' ? 'unpaid' : 'tax_paid';
@@ -1050,9 +1021,6 @@
     els.buyerPlace.value = bill.buyerPlace || '';
     els.buyerGstin.value = bill.buyerGstin || '';
     els.brokerName.value = bill.brokerName || '';
-    els.lorryNo.value = bill.lorryNo || '';
-    els.transportName.value = bill.transportName || '';
-    els.destination.value = bill.destination || '';
 
     formItems = (bill.items && bill.items.length > 0 ? bill.items : [createEmptyItem()]).map((item) => ({
       id: createRowId(),
@@ -1060,14 +1028,10 @@
       farmerName: item.farmerName || '',
       bags: item.bags !== undefined && item.bags !== '' ? String(item.bags) : '',
       netQty: item.netQty !== undefined && item.netQty !== '' ? String(item.netQty) : '',
-      rate: item.rate !== undefined && item.rate !== '' ? String(item.rate) : ''
+      rate: item.rate !== undefined && item.rate !== '' ? String(item.rate) : '',
+      gtcoLotId: item.gtcoLotId || ''
     }));
 
-    els.freightPerQntl.value = String(bill.freightPerQntl ?? 0);
-    els.freightTotal.value = String(bill.freightTotal ?? 0);
-    els.freightAdvance.value = String(bill.freightAdvance ?? 0);
-
-    els.chargeLorryAdv.value = String(bill.addLorryAdv ?? 0);
     els.chargePhonePostage.value = String(bill.phonePostage ?? 0);
     els.chargeOthers.value = String(bill.others ?? 0);
     currentLessMode = bill.lessMode === 'percent' ? 'percent' : 'amount';
@@ -1126,6 +1090,23 @@
       });
     });
 
+    const gtco = loadGtcoRawState();
+    if (gtco && gtco.data && gtco.data.masters) {
+      (gtco.data.masters.farmers || []).forEach((f) => {
+        if (f && f.name && f.name.trim()) farmers.add(f.name.trim());
+      });
+      (gtco.data.masters.commodities || []).forEach((c) => {
+        const mapped = mapGtcoCommodityName(c);
+        if (mapped) commodities.add(mapped);
+      });
+      (gtco.data.masters.buyers || []).forEach((b) => {
+        const bName = String((b && b.name) || '').trim();
+        if (bName && !buyers.has(bName.toLowerCase())) {
+          buyers.set(bName.toLowerCase(), bName);
+        }
+      });
+    }
+
     els.buyerSuggestions.innerHTML = Array.from(buyers.values())
       .map((v) => `<option value="${escapeHTML(v)}"></option>`)
       .join('');
@@ -1178,7 +1159,7 @@
           bill.billNo,
           bill.buyerName,
           bill.buyerPlace,
-          bill.lorryNo,
+          bill.brokerName,
           itemText
         ].join(' ').toLowerCase();
         if (!haystack.includes(query)) return false;
@@ -1295,6 +1276,7 @@
     refreshDatalists();
     renderFirmUI();
     renderLedger();
+    updateGtcoStockCountBadge();
   }
 
   /* ------------------------------------------------------------------------
@@ -1344,30 +1326,12 @@
       </tr>
     ` : '';
 
-    const partySectionHtml = isUnpaid ? `
+    const partySectionHtml = `
       <div class="inv-party-single">
         <div class="inv-kv-line"><span class="inv-k">M/s.:</span><span class="inv-v"><strong>${escapeHTML(bill.buyerName || '—')}</strong></span></div>
         <div class="inv-kv-line"><span class="inv-k">Place:</span><span class="inv-v">${escapeHTML(bill.buyerPlace || '—')}</span></div>
         <div class="inv-kv-line"><span class="inv-k">Buyer GSTIN:</span><span class="inv-v">${escapeHTML(bill.buyerGstin || '—')}</span></div>
-      </div>
-    ` : `
-      <div class="inv-party-transport-grid">
-        <div class="inv-box inv-box-left">
-          <div class="inv-kv-line"><span class="inv-k">M/s.:</span><span class="inv-v"><strong>${escapeHTML(bill.buyerName || '—')}</strong></span></div>
-          <div class="inv-kv-line"><span class="inv-k">Place:</span><span class="inv-v">${escapeHTML(bill.buyerPlace || '—')}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">Buyer GSTIN:</span><span class="inv-v">${escapeHTML(bill.buyerGstin || '—')}</span></div>
-        </div>
-        <div class="inv-box">
-          <div class="inv-kv-line"><span class="inv-k">Sales Through Broker:</span><span class="inv-v">${escapeHTML(bill.brokerName || '—')}</span></div>
-          <div class="inv-kv-split">
-            <div class="inv-kv-line"><span class="inv-k">By Transport:</span><span class="inv-v">${escapeHTML(bill.transportName || '—')}</span></div>
-            <div class="inv-kv-line"><span class="inv-k">Lorry No.:</span><span class="inv-v">${escapeHTML(bill.lorryNo || '—')}</span></div>
-          </div>
-          <div class="inv-kv-line">
-            <span class="inv-k">Goods consigned on your risk from Sedam to:</span>
-            <span class="inv-v"><strong>${escapeHTML(bill.destination || bill.buyerPlace || '—')}</strong></span>
-          </div>
-        </div>
+        ${!isUnpaid && bill.brokerName ? `<div class="inv-kv-line inv-kv-span"><span class="inv-k">Sales Through Broker:</span><span class="inv-v">${escapeHTML(bill.brokerName)}</span></div>` : ''}
       </div>
     `;
 
@@ -1384,21 +1348,20 @@
         </div>
       </div>
     ` : `
-      <div class="inv-freight-box">
+      <div class="inv-apmc-summary-box">
         <div>
-          <div class="inv-freight-title">Lorry Freight Particulars</div>
-          <div class="inv-kv-line"><span class="inv-k">Lorry Freight to Pay Rs. (Per Qntl):</span><span class="inv-v tabular">${formatINR(t.freightPerQntl)}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">Total Rs. of Lorry Freight:</span><span class="inv-v tabular">${formatINR(t.freightTotal)}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">Less Lorry Freight Paid Advance Rs.:</span><span class="inv-v tabular">${formatINR(t.freightAdvance)}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">Balance To Pay Rs.:</span><span class="inv-v tabular"><strong>${formatINR(t.freightBalance)}</strong></span></div>
+          <div class="inv-freight-title">Bill Quantity Summary</div>
+          <div class="inv-kv-line"><span class="inv-k">Total Commodities:</span><span class="inv-v tabular">${items.length}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">Total Bags:</span><span class="inv-v tabular">${formatBags(t.totalBags)}</span></div>
+          <div class="inv-kv-line"><span class="inv-k">Total Net Quantity:</span><span class="inv-v tabular"><strong>${formatQty(t.totalQty)} Qntl</strong></span></div>
         </div>
         <div class="inv-delivery-note">
-          Please Take Delivery in Good Condition, Without Any Sick, Damage or Wet
+          Tax-Paid Resale Bill &middot; Goods despatched at Buyer's risk only.
         </div>
       </div>
     `;
 
-    const addLorryAdvRow = !isUnpaid ? `
+    const legacyAddLorryAdvRow = !isUnpaid && t.addLorryAdv > 0 ? `
       <tr>
         <td>Add Lorry F. Adv.</td>
         <td class="num-col tabular">${formatINR(t.addLorryAdv)}</td>
@@ -1470,7 +1433,7 @@
                 <td class="num-col tabular"><strong>${formatINR(t.subtotal)}</strong></td>
               </tr>
               ${unpaidCalcRows}
-              ${addLorryAdvRow}
+              ${legacyAddLorryAdvRow}
               <tr>
                 <td>Phone &amp; Postage</td>
                 <td class="num-col tabular">${formatINR(t.phonePostage)}</td>
@@ -1520,7 +1483,7 @@
       </div>
 
       <div class="inv-sign-strip">
-        <div>${isUnpaid ? "Purchaser's Sign." : "Purchaser's Sign. / Driver Sign."}</div>
+        <div>Purchaser's Sign.</div>
         <div class="inv-sign-right">${escapeHTML(formatForSignature(firm.name))}</div>
       </div>
     `;
@@ -1542,7 +1505,6 @@
     const previewBill = {
       ...draft,
       items: totals.computedItems,
-      freightTotal: totals.freightTotal,
       totals,
       firmSnapshot: { ...getActiveFirm() }
     };
@@ -1715,7 +1677,6 @@
             firmId: bill.firmId === 'firm2' ? 'firm2' : 'firm1',
             billType: bill.billType === 'unpaid' ? 'unpaid' : 'tax_paid',
             items: totals.computedItems,
-            freightTotal: totals.freightTotal,
             totals
           };
         });
@@ -1747,6 +1708,364 @@
   }
 
   /* ------------------------------------------------------------------------
+     GTCO Stock Tracker Integration (Shared Domain localStorage Sync)
+     ------------------------------------------------------------------------ */
+  function loadGtcoRawState() {
+    for (const key of GTCO_STORAGE_KEYS) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.inwardLots)) {
+          return { key, data: parsed };
+        }
+      } catch (err) {
+        // Skip unreadable key
+      }
+    }
+    return null;
+  }
+
+  function mapGtcoCommodityName(comm) {
+    if (!comm) return 'Unknown Commodity';
+    const id = String(comm.id || '').toLowerCase();
+    const combined = `${comm.name || ''} ${comm.localName || ''}`;
+    if (id === 'comm_tr' || /pigeon\s*pea|toor|tuvar|\btur\b/i.test(combined)) return 'Tur (Pigeon Pea)';
+    if (id === 'comm_mg' || /green\s*gram|moong/i.test(combined)) return 'Moong';
+    if (id === 'comm_ud' || /black\s*gram|urad/i.test(combined)) return 'Urad';
+    if (id === 'comm_ch' || /bengal\s*gram|chana/i.test(combined)) return 'Chana (Bengal Gram)';
+    if (/soyabean|soybean/i.test(combined)) return 'Soyabean';
+    if (comm.localName && comm.name && comm.localName.toLowerCase() !== comm.name.toLowerCase()) {
+      return `${comm.localName} (${comm.name})`;
+    }
+    return comm.name || comm.localName || 'Unknown Commodity';
+  }
+
+  function getGtcoStockData() {
+    const loaded = loadGtcoRawState();
+    if (!loaded) {
+      return { found: false, storageKey: GTCO_STORAGE_KEYS[0], shops: [], entries: [] };
+    }
+
+    const gtco = loaded.data;
+    const masters = gtco.masters || {};
+    const farmers = masters.farmers || [];
+    const commodities = masters.commodities || [];
+    const shops = masters.shops || [];
+    const locations = masters.locations || [];
+    const buyers = masters.buyers || [];
+    const outwardDispatches = gtco.outwardDispatches || [];
+
+    const farmerMap = new Map(farmers.map((f) => [f.id, f]));
+    const commMap = new Map(commodities.map((c) => [c.id, c]));
+    const shopMap = new Map(shops.map((s) => [s.id, s]));
+    const locMap = new Map(locations.map((l) => [l.id, l]));
+    const buyerMap = new Map(buyers.map((b) => [b.id, b]));
+
+    const entries = [];
+
+    (gtco.inwardLots || []).forEach((lot) => {
+      if (!lot) return;
+      const comm = commMap.get(lot.commodityId);
+      const commodityName = mapGtcoCommodityName(comm);
+      const unitKg = parseNum(lot.weighUnitKg) || (comm && parseNum(comm.unitKg)) || 50;
+
+      const outwardBags = outwardDispatches
+        .filter((o) => o && o.lotId === lot.lotId)
+        .reduce((sum, o) => sum + (parseNum(o.bags) || 0), 0);
+
+      const isSold = lot.status === 'Sold';
+      const isWeighed = lot.status === 'Weighed (Not Sold)';
+      const baseBags = (isWeighed || isSold) && parseNum(lot.weighedBags) > 0
+        ? parseNum(lot.weighedBags)
+        : parseNum(lot.unweighedBags);
+      const availBags = Math.max(0, round2(baseBags - outwardBags));
+      const bags = isSold ? Math.max(availBags, parseNum(lot.weighedBags) || parseNum(lot.unweighedBags)) : availBags;
+      const netQtyQntl = round3((bags * unitKg) / 100);
+
+      const farmer = farmerMap.get(lot.farmerId);
+      const farmerName = lot.sourceType === 'market'
+        ? (lot.purchaseSource ? `Market: ${lot.purchaseSource}` : 'Own Market Purchase')
+        : ((farmer && farmer.name) ? farmer.name : 'Unknown Farmer');
+      const farmerSub = lot.sourceType === 'market'
+        ? 'Market Purchase'
+        : ((farmer && farmer.village) ? farmer.village : '');
+
+      const shopId = lot.currentShopId || lot.shopId || '';
+      const shop = shopMap.get(shopId);
+      const loc = locMap.get(lot.locationId);
+      const buyer = lot.buyerId ? buyerMap.get(lot.buyerId) : null;
+
+      entries.push({
+        uid: `lot_${lot.lotId}`,
+        sourceKind: 'inward',
+        lotId: lot.lotId || '—',
+        farmerName,
+        farmerSub,
+        commodityName,
+        shopId,
+        shopName: shop ? (shop.shortName || shop.name) : (shopId || 'Shop'),
+        locationName: loc ? loc.name : '',
+        bags,
+        unitKg,
+        netQtyQntl,
+        ratePerQtl: isSold && parseNum(lot.ratePerQtl) > 0 ? parseNum(lot.ratePerQtl) : 0,
+        buyerName: isSold && buyer ? buyer.name : '',
+        status: lot.status || 'Stored (Unweighed)',
+        isSold,
+        isWeighed,
+        isActive: !isSold && bags > 0,
+        isEstimated: !isWeighed && !isSold,
+        dateTime: lot.weighedDateTime || lot.arrivalDateTime || ''
+      });
+    });
+
+    (gtco.shopStockLots || []).forEach((sl) => {
+      if (!sl) return;
+      const comm = commMap.get(sl.commodityId);
+      const commodityName = mapGtcoCommodityName(comm);
+      const unitKg = parseNum(sl.bagSizeKg) || 50;
+      const bags = parseNum(sl.bags);
+      const totalKg = parseNum(sl.totalKg) > 0 ? parseNum(sl.totalKg) : bags * unitKg;
+      const netQtyQntl = round3(totalKg / 100);
+      const isSold = sl.status === 'Sold';
+      const shopId = sl.shopId || '';
+      const shop = shopMap.get(shopId);
+      const loc = locMap.get(sl.locationId);
+      const buyer = sl.buyerId ? buyerMap.get(sl.buyerId) : null;
+
+      entries.push({
+        uid: `shop_${sl.id || sl.shopLotId}`,
+        sourceKind: 'shop',
+        lotId: sl.shopLotId || '—',
+        farmerName: 'SHOP OWNER (50kg Conv.)',
+        farmerSub: 'Converted Loose Stock',
+        commodityName,
+        shopId,
+        shopName: shop ? (shop.shortName || shop.name) : (shopId || 'Shop'),
+        locationName: loc ? loc.name : '',
+        bags,
+        unitKg,
+        netQtyQntl,
+        ratePerQtl: isSold && parseNum(sl.ratePerQtl) > 0 ? parseNum(sl.ratePerQtl) : 0,
+        buyerName: isSold && buyer ? buyer.name : '',
+        status: sl.status || 'Weighed (Not Sold)',
+        isSold,
+        isWeighed: !isSold,
+        isActive: !isSold && bags > 0,
+        isEstimated: false,
+        dateTime: sl.dateTime || ''
+      });
+    });
+
+    return { found: true, storageKey: loaded.key, shops, entries };
+  }
+
+  function updateGtcoStockCountBadge() {
+    const { found, entries } = getGtcoStockData();
+    const activeCount = entries.filter((e) => e.isActive).length;
+    if (els.gtcoStockCountBadge) {
+      els.gtcoStockCountBadge.textContent = found ? String(activeCount) : '0';
+    }
+  }
+
+  function populateGtcoShopFilter(shops) {
+    const prev = els.gtcoFilterShop.value || 'all';
+    els.gtcoFilterShop.innerHTML = '<option value="all">All Shops &amp; Godown</option>' +
+      shops.map((s) => `<option value="${escapeHTML(s.id)}">${escapeHTML(s.shortName || s.name)}</option>`).join('');
+    if (prev === 'all' || shops.some((s) => s.id === prev)) {
+      els.gtcoFilterShop.value = prev;
+    }
+  }
+
+  function renderGtcoStockModal() {
+    const { found, storageKey, shops, entries } = getGtcoStockData();
+    populateGtcoShopFilter(shops);
+
+    const activeCount = entries.filter((e) => e.isActive).length;
+    const weighedCount = entries.filter((e) => e.isActive && e.isWeighed).length;
+    const unweighedCount = entries.filter((e) => e.isActive && !e.isWeighed).length;
+
+    if (found) {
+      els.gtcoSyncStatus.className = 'gtco-sync-banner synced';
+      els.gtcoSyncStatus.innerHTML = `
+        <span>&#9989; Live synced with GTCO Stock Tracker: <strong>${activeCount} active lot(s)</strong> (${weighedCount} weighed · ${unweighedCount} stored unweighed)</span>
+        <span>Total entries in tracker: ${entries.length}</span>
+      `;
+      els.gtcoSyncKeyInfo.innerHTML = `Synced via shared browser storage (<code>${escapeHTML(storageKey)}</code>)`;
+    } else {
+      els.gtcoSyncStatus.className = 'gtco-sync-banner empty';
+      els.gtcoSyncStatus.innerHTML = `
+        <span>&#9432; No GTCO Stock Tracker entries found in this browser's storage yet.</span>
+        <span>Open GTCO Stock Tracker in the same browser to sync live, or enter items manually.</span>
+      `;
+      els.gtcoSyncKeyInfo.innerHTML = `Waiting for shared browser storage (<code>gtco_stock_tracker_v6</code>)`;
+    }
+
+    const query = String(els.gtcoSearch.value || '').trim().toLowerCase();
+    const shopFilter = els.gtcoFilterShop.value;
+    const statusFilter = els.gtcoFilterStatus.value;
+
+    const filtered = entries.filter((entry) => {
+      if (shopFilter !== 'all' && entry.shopId !== shopFilter) return false;
+      if (statusFilter === 'active' && !entry.isActive) return false;
+      if (statusFilter === 'weighed' && !(entry.isActive && entry.isWeighed)) return false;
+      if (statusFilter === 'unweighed' && !(entry.isActive && !entry.isWeighed)) return false;
+
+      if (query) {
+        const hay = [
+          entry.lotId,
+          entry.farmerName,
+          entry.farmerSub,
+          entry.commodityName,
+          entry.shopName,
+          entry.locationName,
+          entry.status
+        ].join(' ').toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    els.gtcoStockTbody.innerHTML = '';
+    els.gtcoEmptyState.classList.toggle('hidden', filtered.length > 0);
+    if (!found) {
+      els.gtcoEmptyTitle.textContent = 'No GTCO Stock Tracker data found in this browser.';
+    } else {
+      els.gtcoEmptyTitle.textContent = 'No matching GTCO Stock Tracker lots found.';
+    }
+
+    filtered.forEach((entry) => {
+      const statusCls = entry.isSold
+        ? 'gtco-status-sold'
+        : (entry.isWeighed ? 'gtco-status-weighed' : 'gtco-status-unweighed');
+
+      const tr = document.createElement('tr');
+      tr.className = 'gtco-stock-row';
+      tr.dataset.gtcoUid = entry.uid;
+      tr.innerHTML = `
+        <td>
+          <span class="gtco-lot-badge ${entry.sourceKind === 'shop' ? 'shop-lot' : ''}">${escapeHTML(entry.lotId)}</span>
+        </td>
+        <td>
+          <strong>${escapeHTML(entry.farmerName)}</strong>
+          ${entry.farmerSub ? `<br><small>${escapeHTML(entry.farmerSub)}</small>` : ''}
+        </td>
+        <td><strong>${escapeHTML(entry.commodityName)}</strong></td>
+        <td>
+          ${escapeHTML(entry.shopName)}
+          ${entry.locationName ? `<br><small>${escapeHTML(entry.locationName)}</small>` : ''}
+        </td>
+        <td class="num-col tabular"><strong>${formatBags(entry.bags)}</strong> <small>(${entry.unitKg}kg)</small></td>
+        <td class="num-col tabular">
+          <strong>${formatQty(entry.netQtyQntl)}</strong>
+          ${entry.isEstimated ? '<br><small>(est. unweighed)</small>' : ''}
+        </td>
+        <td><span class="gtco-status-badge ${statusCls}">${escapeHTML(entry.status)}</span></td>
+        <td class="actions-col">
+          <button type="button" class="btn btn-sm btn-primary btn-select-gtco-row" data-gtco-uid="${escapeHTML(entry.uid)}">
+            Select
+          </button>
+        </td>
+      `;
+      els.gtcoStockTbody.appendChild(tr);
+    });
+  }
+
+  function openGtcoStockModal(targetRowId = null) {
+    gtcoPickerTargetRowId = targetRowId;
+    if (targetRowId) {
+      const idx = formItems.findIndex((r) => r.id === targetRowId);
+      els.gtcoTargetRowLabel.textContent = idx >= 0
+        ? `Selecting stock for Row #${idx + 1} · Click any row to auto-fill Farmer, Product, Bags & Net Qty`
+        : 'Click any stock row to auto-fill Farmer, Product, Bags & Net Qty';
+    } else {
+      els.gtcoTargetRowLabel.textContent = 'Click any stock row to auto-fill Farmer, Product, Bags & Net Qty into the bill';
+    }
+    renderGtcoStockModal();
+    openModal('modal-gtco-stock');
+  }
+
+  function applyGtcoEntryToBill(uid) {
+    const { entries } = getGtcoStockData();
+    const entry = entries.find((e) => e.uid === uid);
+    if (!entry) return;
+
+    let targetRow = gtcoPickerTargetRowId
+      ? formItems.find((r) => r.id === gtcoPickerTargetRowId)
+      : formItems.find((r) =>
+          !String(r.commodity || '').trim() &&
+          !String(r.farmerName || '').trim() &&
+          !parseNum(r.netQty) &&
+          !parseNum(r.bags)
+        );
+
+    if (!targetRow) {
+      targetRow = createEmptyItem();
+      formItems.push(targetRow);
+    }
+
+    targetRow.commodity = entry.commodityName;
+    targetRow.farmerName = entry.farmerName;
+    targetRow.bags = entry.bags > 0 ? String(entry.bags) : '';
+    targetRow.netQty = entry.netQtyQntl > 0 ? String(entry.netQtyQntl) : '';
+    targetRow.gtcoLotId = entry.lotId;
+
+    if (entry.ratePerQtl > 0 && !parseNum(targetRow.rate)) {
+      targetRow.rate = String(entry.ratePerQtl);
+    }
+    if (entry.buyerName && !els.buyerName.value.trim()) {
+      els.buyerName.value = entry.buyerName;
+    }
+
+    gtcoPickerTargetRowId = null;
+    closeModal('modal-gtco-stock');
+    renderItemsTable();
+    recalculateFormTotals();
+
+    const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${targetRow.id}"]`);
+    if (rowEl) {
+      const rateInput = rowEl.querySelector('[data-field="rate"]');
+      if (rateInput && !parseNum(targetRow.rate)) rateInput.focus();
+    }
+
+    showToast(`Auto-filled Lot ${entry.lotId}: ${entry.farmerName} · ${entry.commodityName} (${formatBags(entry.bags)} bags / ${formatQty(entry.netQtyQntl)} Qntl).`);
+  }
+
+  function handleImportGtcoJsonFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const rawParsed = JSON.parse(String(reader.result || ''));
+        const payload = (rawParsed && rawParsed.gtco_stock_tracker_v6 && typeof rawParsed.gtco_stock_tracker_v6 === 'object')
+          ? rawParsed.gtco_stock_tracker_v6
+          : rawParsed;
+
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.inwardLots)) {
+          showToast('Invalid GTCO Stock JSON: expected inwardLots array.', true);
+          return;
+        }
+        try {
+          localStorage.setItem(GTCO_STORAGE_KEYS[0], JSON.stringify(payload));
+        } catch (err) {
+          showToast('Could not write GTCO stock data to browser storage.', true);
+          return;
+        }
+        renderGtcoStockModal();
+        updateGtcoStockCountBadge();
+        refreshDatalists();
+        showToast(`Loaded ${payload.inwardLots.length} GTCO lot(s) into Stock Tracker sync.`);
+      } catch (err) {
+        showToast('Could not parse GTCO Stock JSON file.', true);
+      } finally {
+        els.gtcoJsonInput.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ------------------------------------------------------------------------
      Event Wiring
      ------------------------------------------------------------------------ */
   function attachEvents() {
@@ -1769,30 +2088,12 @@
     // Cancel Edit
     els.btnCancelEdit.addEventListener('click', () => resetBillForm({ keepFirm: true, keepType: true }));
 
-    // Track manual edits on Bill No. & Freight Total
+    // Track manual edits on Bill No.
     els.billNo.addEventListener('input', () => {
       billNoManuallyEdited = true;
     });
 
-    els.freightPerQntl.addEventListener('input', () => {
-      freightTotalManuallyEdited = false;
-      recalculateFormTotals();
-    });
-
-    els.freightTotal.addEventListener('input', () => {
-      freightTotalManuallyEdited = true;
-      recalculateFormTotals();
-    });
-
-    els.freightAdvance.addEventListener('input', recalculateFormTotals);
-
-    els.btnSyncLorryAdv.addEventListener('click', () => {
-      const adv = Math.max(0, parseNum(els.freightAdvance.value));
-      els.chargeLorryAdv.value = adv.toFixed(2);
-      recalculateFormTotals();
-    });
-
-    [els.chargeLorryAdv, els.chargePhonePostage, els.chargeOthers, els.chargeLess].forEach((input) => {
+    [els.chargePhonePostage, els.chargeOthers, els.chargeLess].forEach((input) => {
       input.addEventListener('input', recalculateFormTotals);
     });
 
@@ -1804,10 +2105,47 @@
       btn.addEventListener('click', () => quickFillCommodity(btn.dataset.commodity));
     });
 
+    // GTCO Stock Tracker Picker Modal
+    els.btnOpenGtcoStock.addEventListener('click', () => openGtcoStockModal(null));
+    els.btnRefreshGtcoStock.addEventListener('click', () => {
+      renderGtcoStockModal();
+      updateGtcoStockCountBadge();
+      refreshDatalists();
+      showToast('Refreshed GTCO Stock Tracker sync.');
+    });
+    els.gtcoSearch.addEventListener('input', renderGtcoStockModal);
+    els.gtcoFilterShop.addEventListener('change', renderGtcoStockModal);
+    els.gtcoFilterStatus.addEventListener('change', renderGtcoStockModal);
+
+    els.gtcoStockTbody.addEventListener('click', (event) => {
+      const row = event.target.closest('tr[data-gtco-uid]');
+      if (!row) return;
+      applyGtcoEntryToBill(row.dataset.gtcoUid);
+    });
+    els.btnImportGtcoJson.addEventListener('click', () => els.gtcoJsonInput.click());
+    els.gtcoJsonInput.addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (file) handleImportGtcoJsonFile(file);
+    });
+
+    // Cross-tab live sync with GTCO Stock Tracker
+    window.addEventListener('storage', (event) => {
+      if (GTCO_STORAGE_KEYS.includes(event.key)) {
+        updateGtcoStockCountBadge();
+        refreshDatalists();
+        if (!els.modalGtcoStock.classList.contains('hidden')) {
+          renderGtcoStockModal();
+        }
+      }
+    });
+    window.addEventListener('focus', () => {
+      updateGtcoStockCountBadge();
+    });
+
     // Add Row
     els.btnAddRow.addEventListener('click', () => addItemRow(''));
 
-    // Commodity Table Delegated Input & Delete (preserves focus while typing)
+    // Commodity Table Delegated Input, Pick Stock & Delete (preserves focus while typing)
     els.itemsTbody.addEventListener('input', (event) => {
       const input = event.target.closest('.item-input');
       if (!input) return;
@@ -1824,6 +2162,13 @@
     });
 
     els.itemsTbody.addEventListener('click', (event) => {
+      const pickBtn = event.target.closest('.btn-pick-row');
+      if (pickBtn) {
+        const tr = pickBtn.closest('tr[data-row-id]');
+        if (tr) openGtcoStockModal(tr.dataset.rowId);
+        return;
+      }
+
       const delBtn = event.target.closest('.btn-del-row');
       if (!delBtn) return;
       const tr = delBtn.closest('tr[data-row-id]');
@@ -1932,7 +2277,7 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
-        ['modal-firm-settings', 'modal-print-preview', 'modal-confirm'].forEach(closeModal);
+        ['modal-firm-settings', 'modal-print-preview', 'modal-confirm', 'modal-gtco-stock'].forEach(closeModal);
       }
     });
 

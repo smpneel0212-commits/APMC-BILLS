@@ -100,73 +100,50 @@
         </div>
 
         <form id="bill-form" novalidate>
-          <!-- Bill Metadata & Buyer Details -->
-          <div class="grid-two-cards" id="top-details-grid">
-            <div class="card">
-              <div class="card-header">
-                <h3 id="buyer-section-title">1. Bill &amp; Buyer / Consignee Details</h3>
-                <span class="type-pill-inline badge-tax-paid" id="form-type-pill">TAX PAID BILL</span>
-              </div>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label for="bill-no">
-                    Bill No. <span class="required-star">*</span>
-                    <span class="hint-pill" id="bill-no-hint">Auto: #19</span>
-                  </label>
-                  <input type="text" id="bill-no" required placeholder="e.g., 19" autocomplete="off">
-                </div>
-                <div class="form-field">
-                  <label for="bill-date">Date <span class="required-star">*</span></label>
-                  <input type="date" id="bill-date" required>
-                </div>
-                <div class="form-field col-span-2">
-                  <label for="buyer-name">M/s. (Buyer Trader / Company Name) <span class="required-star">*</span></label>
-                  <input type="text" id="buyer-name" list="buyer-suggestions" required placeholder="Enter or select buyer trader / company name" autocomplete="off">
-                </div>
-                <div class="form-field">
-                  <label for="buyer-place">Place</label>
-                  <input type="text" id="buyer-place" placeholder="e.g., Kalaburagi / Hyderabad">
-                </div>
-                <div class="form-field">
-                  <label for="buyer-gstin">Buyer GSTIN</label>
-                  <input type="text" id="buyer-gstin" class="uppercase-input" placeholder="e.g., 29ABCDE1234F1Z5" maxlength="15">
-                </div>
-              </div>
+          <!-- 1. Bill Metadata & Buyer Details (No Transport / Lorry fields) -->
+          <div class="card">
+            <div class="card-header">
+              <h3 id="buyer-section-title">1. Bill &amp; Buyer / Consignee Details</h3>
+              <span class="type-pill-inline badge-tax-paid" id="form-type-pill">TAX PAID BILL</span>
             </div>
-
-            <!-- Transport & Dispatch Details (Simplified, Tax-Paid Only) -->
-            <div class="card" id="transport-card">
-              <div class="card-header">
-                <h3>2. Transport &amp; Dispatch Details</h3>
+            <div class="form-grid form-grid-3">
+              <div class="form-field">
+                <label for="bill-no">
+                  Bill No. <span class="required-star">*</span>
+                  <span class="hint-pill" id="bill-no-hint">Auto: #19</span>
+                </label>
+                <input type="text" id="bill-no" required placeholder="e.g., 19" autocomplete="off">
               </div>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label for="broker-name">Sales Through Broker</label>
-                  <input type="text" id="broker-name" placeholder="Broker name (if any)">
-                </div>
-                <div class="form-field">
-                  <label for="transport-name">By Transport</label>
-                  <input type="text" id="transport-name" placeholder="Transport name (optional)">
-                </div>
-                <div class="form-field">
-                  <label for="lorry-no">Lorry / Vehicle No. (Optional)</label>
-                  <input type="text" id="lorry-no" class="uppercase-input" placeholder="e.g., KA-32-AA-1234">
-                </div>
-                <div class="form-field">
-                  <label for="destination">Consigned from Sedam to</label>
-                  <input type="text" id="destination" placeholder="Destination city / mandi">
-                </div>
+              <div class="form-field">
+                <label for="bill-date">Date <span class="required-star">*</span></label>
+                <input type="date" id="bill-date" required>
+              </div>
+              <div class="form-field" id="broker-field-wrap">
+                <label for="broker-name">Sales Through Broker</label>
+                <input type="text" id="broker-name" placeholder="Broker name (if any)">
+              </div>
+              <div class="form-field">
+                <label for="buyer-name">M/s. (Buyer Trader / Company Name) <span class="required-star">*</span></label>
+                <input type="text" id="buyer-name" list="buyer-suggestions" required placeholder="Enter or select buyer trader / company name" autocomplete="off">
+              </div>
+              <div class="form-field">
+                <label for="buyer-place">Place</label>
+                <input type="text" id="buyer-place" placeholder="e.g., Kalaburagi / Hyderabad">
+              </div>
+              <div class="form-field">
+                <label for="buyer-gstin">Buyer GSTIN</label>
+                <input type="text" id="buyer-gstin" class="uppercase-input" placeholder="e.g., 29ABCDE1234F1Z5" maxlength="15">
               </div>
             </div>
           </div>
 
-          <!-- Commodity Line Items -->
+          <!-- 2. Commodity Line Items (Manual Entry + GTCO Stock Tracker Picker) -->
           <div class="card">
             <div class="card-header items-header">
               <div>
-                <h3 id="items-section-title">3. Commodity Line Items</h3>
+                <h3 id="items-section-title">2. Commodity Line Items</h3>
                 <p class="card-subtitle" id="items-section-subtitle">
-                  Value of Goods = Net Qty (Qntl) &times; Rate per Qntl (&#8377;)
+                  Value of Goods = Net Qty (Qntl) &times; Rate per Qntl (&#8377;) &middot; Enter manually or pick from GTCO Stock Tracker
                 </p>
               </div>
               <div class="items-header-actions">
@@ -178,6 +155,10 @@
                   <button type="button" class="chip-btn" data-commodity="Chana (Bengal Gram)">Chana (Bengal Gram)</button>
                   <button type="button" class="chip-btn" data-commodity="Soyabean">Soyabean</button>
                 </div>
+                <button type="button" class="btn btn-stock" id="btn-open-gtco-stock">
+                  &#128230; Select from GTCO Stock Tracker
+                  <span class="stock-count-pill" id="gtco-stock-count-badge">0</span>
+                </button>
                 <button type="button" class="btn btn-primary" id="btn-add-row">+ Add Row</button>
               </div>
             </div>
@@ -191,106 +172,61 @@
             </div>
           </div>
 
-          <!-- Bottom Split Summary: Lorry Freight & Totals -->
-          <div class="grid-two-cards" id="bottom-summary-grid">
-            <!-- Left: Lorry Freight Box (Tax-Paid Only) -->
-            <div class="card" id="freight-card">
-              <div class="card-header">
-                <h3>4. Lorry Freight Details</h3>
-              </div>
-              <div class="form-grid">
-                <div class="form-field">
-                  <label for="freight-per-qntl">Lorry Freight to Pay Rs. (Per Quintal)</label>
-                  <input type="number" id="freight-per-qntl" step="0.01" min="0" value="0" placeholder="0.00">
-                </div>
-                <div class="form-field">
-                  <label for="freight-total">
-                    Total Rs. of Lorry Freight
-                    <span class="hint-pill" id="freight-mode-hint">Auto: Qty &times; Rate</span>
-                  </label>
-                  <input type="number" id="freight-total" step="0.01" min="0" value="0" placeholder="0.00">
-                </div>
-                <div class="form-field">
-                  <label for="freight-advance">Less Lorry Freight Paid Advance Rs.</label>
-                  <input type="number" id="freight-advance" step="0.01" min="0" value="0" placeholder="0.00">
-                </div>
-                <div class="form-field">
-                  <label for="freight-balance">Balance To Pay Rs.</label>
-                  <input type="text" id="freight-balance" class="readonly-num" readonly value="₹0.00">
-                </div>
-              </div>
-              <p class="delivery-note">
-                &#9432; Standard Delivery Note on Bill:
-                <em>"Please Take Delivery in Good Condition, Without Any Sick, Damage or Wet"</em>
-              </p>
+          <!-- 3. Charges & Grand Total -->
+          <div class="card totals-card">
+            <div class="card-header">
+              <h3 id="totals-section-title">3. Charges &amp; Grand Total</h3>
             </div>
-
-            <!-- Right: Charges, APMC Commission/Tax & Grand Total -->
-            <div class="card totals-card">
-              <div class="card-header">
-                <h3 id="totals-section-title">5. Charges &amp; Grand Total</h3>
+            <div class="calc-rows">
+              <div class="calc-row">
+                <span class="calc-label">Subtotal (Value of Goods)</span>
+                <strong class="calc-val tabular" id="calc-subtotal">₹0.00</strong>
               </div>
-              <div class="calc-rows">
-                <div class="calc-row">
-                  <span class="calc-label">Subtotal (Value of Goods)</span>
-                  <strong class="calc-val tabular" id="calc-subtotal">₹0.00</strong>
-                </div>
 
-                <!-- Unpaid Bill Only -->
-                <div id="unpaid-charges-rows" class="unpaid-charges hidden">
-                  <div class="calc-row calc-apmc">
-                    <span class="calc-label">Add: APMC Trader Commission (2.00%)</span>
-                    <strong class="calc-val tabular" id="calc-commission">₹0.00</strong>
+              <!-- Unpaid Bill Only -->
+              <div id="unpaid-charges-rows" class="unpaid-charges hidden">
+                <div class="calc-row calc-apmc">
+                  <span class="calc-label">Add: APMC Trader Commission (2.00%)</span>
+                  <strong class="calc-val tabular" id="calc-commission">₹0.00</strong>
+                </div>
+                <div class="calc-row calc-apmc">
+                  <span class="calc-label">Add: APMC Tax / Market Fee (0.60%)</span>
+                  <strong class="calc-val tabular" id="calc-apmc-tax">₹0.00</strong>
+                </div>
+              </div>
+
+              <div class="calc-row calc-input-row">
+                <label for="charge-phone-postage" class="calc-label">Phone &amp; Postage</label>
+                <input type="number" id="charge-phone-postage" class="num-input" step="0.01" min="0" value="0">
+              </div>
+
+              <div class="calc-row calc-input-row">
+                <label for="charge-others" class="calc-label">Others</label>
+                <input type="number" id="charge-others" class="num-input" step="0.01" min="0" value="0">
+              </div>
+
+              <div class="calc-row calc-subtotal-line">
+                <span class="calc-label">Total</span>
+                <strong class="calc-val tabular" id="calc-pre-less-total">₹0.00</strong>
+              </div>
+
+              <div class="calc-row calc-input-row">
+                <label for="charge-less" class="calc-label">
+                  Less / Discount
+                  <span class="less-preview hidden tabular" id="less-computed-preview"></span>
+                </label>
+                <div class="discount-control">
+                  <div class="mode-toggle" role="group" aria-label="Discount Mode">
+                    <button type="button" class="mode-btn active" id="btn-less-amount" data-less-mode="amount" title="Discount in Rupees">&#8377;</button>
+                    <button type="button" class="mode-btn" id="btn-less-percent" data-less-mode="percent" title="Discount in Percentage">%</button>
                   </div>
-                  <div class="calc-row calc-apmc">
-                    <span class="calc-label">Add: APMC Tax / Market Fee (0.60%)</span>
-                    <strong class="calc-val tabular" id="calc-apmc-tax">₹0.00</strong>
-                  </div>
+                  <input type="number" id="charge-less" class="num-input" step="0.01" min="0" value="0">
                 </div>
+              </div>
 
-                <div class="calc-row calc-input-row" id="row-add-lorry-adv">
-                  <label for="charge-lorry-adv" class="calc-label">
-                    Add Lorry F. Adv.
-                    <button type="button" class="btn-link hidden" id="btn-sync-lorry-adv" title="Copy from Lorry Freight Advance">
-                      Copy Lorry Adv.
-                    </button>
-                  </label>
-                  <input type="number" id="charge-lorry-adv" class="num-input" step="0.01" min="0" value="0">
-                </div>
-
-                <div class="calc-row calc-input-row">
-                  <label for="charge-phone-postage" class="calc-label">Phone &amp; Postage</label>
-                  <input type="number" id="charge-phone-postage" class="num-input" step="0.01" min="0" value="0">
-                </div>
-
-                <div class="calc-row calc-input-row">
-                  <label for="charge-others" class="calc-label">Others</label>
-                  <input type="number" id="charge-others" class="num-input" step="0.01" min="0" value="0">
-                </div>
-
-                <div class="calc-row calc-subtotal-line">
-                  <span class="calc-label">Total</span>
-                  <strong class="calc-val tabular" id="calc-pre-less-total">₹0.00</strong>
-                </div>
-
-                <div class="calc-row calc-input-row">
-                  <label for="charge-less" class="calc-label">
-                    Less / Discount
-                    <span class="less-preview hidden tabular" id="less-computed-preview"></span>
-                  </label>
-                  <div class="discount-control">
-                    <div class="mode-toggle" role="group" aria-label="Discount Mode">
-                      <button type="button" class="mode-btn active" id="btn-less-amount" data-less-mode="amount" title="Discount in Rupees">&#8377;</button>
-                      <button type="button" class="mode-btn" id="btn-less-percent" data-less-mode="percent" title="Discount in Percentage">%</button>
-                    </div>
-                    <input type="number" id="charge-less" class="num-input" step="0.01" min="0" value="0">
-                  </div>
-                </div>
-
-                <div class="calc-row calc-grand-total">
-                  <span class="calc-label">GRAND TOTAL</span>
-                  <strong class="calc-val tabular" id="calc-grand-total">₹0.00</strong>
-                </div>
+              <div class="calc-row calc-grand-total">
+                <span class="calc-label">GRAND TOTAL</span>
+                <strong class="calc-val tabular" id="calc-grand-total">₹0.00</strong>
               </div>
             </div>
           </div>
@@ -537,6 +473,87 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" data-close-modal="modal-confirm">Cancel</button>
           <button type="button" class="btn btn-danger" id="btn-confirm-proceed">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 4: GTCO STOCK TRACKER PICKER -->
+    <div id="modal-gtco-stock" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="gtco-stock-title">
+      <div class="modal-dialog modal-xl">
+        <div class="modal-header">
+          <div>
+            <h3 id="gtco-stock-title">&#128230; Select Stock from GTCO Stock Tracker</h3>
+            <small class="modal-subtitle" id="gtco-target-row-label">Click any stock row to auto-fill Farmer, Commodity, Bags &amp; Net Qty</small>
+          </div>
+          <div class="modal-header-actions">
+            <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
+              Open GTCO Stock Tracker &#8599;
+            </a>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-gtco-stock">
+              &#8635; Refresh Sync
+            </button>
+            <button type="button" class="modal-close" data-close-modal="modal-gtco-stock" aria-label="Close">&times;</button>
+          </div>
+        </div>
+
+        <div class="modal-body">
+          <div class="gtco-sync-banner" id="gtco-sync-status"></div>
+
+          <div class="gtco-filters-bar">
+            <div class="form-field gtco-search-field">
+              <label for="gtco-search">Search Stock (Lot ID, Farmer, Product, Shop)</label>
+              <input type="search" id="gtco-search" placeholder="Search by Lot ID, farmer name, commodity...">
+            </div>
+            <div class="form-field">
+              <label for="gtco-filter-shop">Shop / Location</label>
+              <select id="gtco-filter-shop">
+                <option value="all">All Shops &amp; Godown</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="gtco-filter-status">Stock Status</label>
+              <select id="gtco-filter-status">
+                <option value="active">Active Stock (Not Sold)</option>
+                <option value="weighed">Weighed (Not Sold)</option>
+                <option value="unweighed">Stored (Unweighed)</option>
+                <option value="all">All Lots (Incl. Sold)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-scroll gtco-table-scroll">
+            <table class="data-table gtco-stock-table" id="gtco-stock-table">
+              <thead>
+                <tr>
+                  <th>Lot ID</th>
+                  <th>Farmer / Source</th>
+                  <th>Product / Commodity</th>
+                  <th>Shop / Location</th>
+                  <th class="num-col">Avail. Bags</th>
+                  <th class="num-col">Net Qty (Qntl)</th>
+                  <th>Status</th>
+                  <th class="actions-col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="gtco-stock-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="gtco-empty-state" class="empty-state hidden">
+            <p><strong id="gtco-empty-title">No matching GTCO Stock Tracker lots found.</strong></p>
+            <p class="empty-sub" id="gtco-empty-sub">
+              Add or weigh stock in <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" target="_blank" rel="noopener noreferrer">GTCO Stock Tracker</a> in this same browser to sync live, or enter items manually in the bill form.
+            </p>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <span class="safety-label" id="gtco-sync-key-info">Synced via shared browser storage (<code>gtco_stock_tracker_v6</code>)</span>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-import-gtco-json">Import GTCO JSON</button>
+            <input type="file" id="gtco-json-input" accept=".json,application/json" class="hidden">
+            <button type="button" class="btn btn-outline" data-close-modal="modal-gtco-stock">Close</button>
+          </div>
         </div>
       </div>
     </div>

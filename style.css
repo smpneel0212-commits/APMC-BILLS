@@ -491,6 +491,10 @@ body {
   gap: 12px 14px;
 }
 
+.form-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .form-field {
   display: flex;
   flex-direction: column;
@@ -613,6 +617,64 @@ input.readonly-num {
 
 .btn-accent:hover {
   background: #1e40af;
+}
+
+.btn-stock {
+  background: #eef2ff;
+  color: #1e3a8a;
+  border-color: #93c5fd;
+}
+
+.btn-stock:hover {
+  background: #e0e7ff;
+  border-color: #60a5fa;
+}
+
+.stock-count-pill {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.item-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-pick-row {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid #93c5fd;
+  background: #eef2ff;
+  color: #1e3a8a;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+
+.btn-pick-row:hover {
+  background: #dbeafe;
+  border-color: #3b82f6;
+}
+
+.lot-tag-inline {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 1px 6px;
+  border-radius: 4px;
 }
 
 .btn-outline {
@@ -1091,6 +1153,7 @@ input.readonly-num {
   margin: auto 0;
 }
 
+.modal-xl { max-width: 980px; }
 .modal-lg { max-width: 720px; }
 .modal-sm { max-width: 440px; }
 
@@ -1098,9 +1161,120 @@ input.readonly-num {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-subtle);
+  flex-wrap: wrap;
+}
+
+.modal-subtitle {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gtco-sync-banner {
+  padding: 9px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gtco-sync-banner.synced {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.gtco-sync-banner.empty {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.gtco-filters-bar {
+  display: grid;
+  grid-template-columns: 2fr 1.2fr 1.1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.gtco-table-scroll {
+  max-height: 410px;
+  overflow-y: auto;
+}
+
+.gtco-stock-table {
+  min-width: 760px;
+}
+
+.gtco-stock-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.gtco-stock-row:hover {
+  background: #eff6ff;
+}
+
+.gtco-lot-badge {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.gtco-lot-badge.shop-lot {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.gtco-status-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.gtco-status-weighed {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+}
+
+.gtco-status-unweighed {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.gtco-status-sold {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
 }
 
 .modal-header h3 {
@@ -1342,7 +1516,11 @@ input.readonly-num {
   border-bottom: 1px solid #111827;
   display: grid;
   grid-template-columns: 1.5fr 1fr 1fr;
-  gap: 8px 14px;
+  gap: 5px 14px;
+}
+
+.inv-party-single .inv-kv-span {
+  grid-column: 1 / -1;
 }
 
 .inv-apmc-summary-box {
@@ -1569,6 +1747,11 @@ input.readonly-num {
     grid-template-columns: 1fr;
   }
 
+  .form-grid-3,
+  .gtco-filters-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .a4-sheet {
     min-height: auto;
     padding: 14px;
@@ -1583,6 +1766,8 @@ input.readonly-num {
   }
 
   .form-grid,
+  .form-grid-3,
+  .gtco-filters-bar,
   .bill-type-toggle,
   .kpi-grid,
   .filters-grid,

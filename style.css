@@ -692,6 +692,27 @@ input.readonly-num {
   border-radius: 4px;
 }
 
+.gtco-qty-variance {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+  line-height: 1.2;
+}
+
+.gtco-qty-variance.loss {
+  color: #b45309;
+}
+
+.gtco-qty-variance.gain {
+  color: #0e7490;
+}
+
+.gtco-qty-variance.match {
+  color: #475569;
+}
+
 .btn-outline {
   background: #ffffff;
   color: var(--text-main);

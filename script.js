@@ -160,8 +160,22 @@
       gtcoLotId: '',
       gtcoTargetType: '',
       gtcoTargetId: '',
-      gtcoUnitKg: ''
+      gtcoUnitKg: '',
+      gtcoWeighedNetQty: '',
+      gtcoWeighedRate: ''
     };
+  }
+
+  function buildGtcoQtyVarianceInfo(item) {
+    if (!item || !item.gtcoLotId) return { text: '', cls: 'match' };
+    const weighedQ = parseNum(item.gtcoWeighedNetQty);
+    if (weighedQ <= 0) return { text: '', cls: 'match' };
+    const soldQ = parseNum(item.netQty);
+    if (soldQ <= 0) return { text: `Weighed: ${formatQty(weighedQ)} Qtl`, cls: 'match' };
+    const diffKg = round2((soldQ - weighedQ) * 100);
+    if (diffKg === 0) return { text: `Weighed: ${formatQty(weighedQ)} Qtl (Exact)`, cls: 'match' };
+    if (diffKg < 0) return { text: `Wgh ${formatQty(weighedQ)} Qtl (${diffKg} kg dry)`, cls: 'loss' };
+    return { text: `Wgh ${formatQty(weighedQ)} Qtl (+${diffKg} kg moist)`, cls: 'gain' };
   }
 
   /* ------------------------------------------------------------------------
@@ -716,7 +730,7 @@
                    value="${escapeHTML(item.commodity)}" placeholder="e.g., Tur (Pigeon Pea)" autocomplete="off">
             <button type="button" class="btn-pick-row" title="Select from GTCO Stock Tracker">&#128230; Stock</button>
           </div>
-          ${item.gtcoLotId ? `<span class="lot-tag-inline">GTCO Lot: ${escapeHTML(item.gtcoLotId)}${!isUnpaid && item.farmerName ? ` · ${escapeHTML(item.farmerName)}` : ''}</span>` : ''}
+          ${item.gtcoLotId ? `<span class="lot-tag-inline">GTCO Lot: ${escapeHTML(item.gtcoLotId)}${!isUnpaid && item.farmerName ? ` · ${escapeHTML(item.farmerName)}` : ''}${parseNum(item.gtcoWeighedRate) > 0 ? ` · Weigh ₹${parseNum(item.gtcoWeighedRate)}/Qtl` : ''}</span>` : ''}
         </td>
         ${isUnpaid ? `
         <td>
@@ -728,8 +742,12 @@
                  value="${escapeHTML(item.bags)}" placeholder="0">
         </td>
         <td>
-          <input type="number" class="item-input num-input" data-field="netQty" min="0" step="0.01"
+          <input type="number" class="item-input num-input" data-field="netQty" min="0" step="0.001"
                  value="${escapeHTML(item.netQty)}" placeholder="0.00">
+          ${item.gtcoLotId ? (() => {
+            const vInfo = buildGtcoQtyVarianceInfo(item);
+            return `<span class="gtco-qty-variance ${vInfo.cls}">${escapeHTML(vInfo.text)}</span>`;
+          })() : ''}
         </td>
         <td>
           <input type="number" class="item-input num-input" data-field="rate" min="0" step="0.01"
@@ -913,7 +931,9 @@
       gtcoLotId: String((validItems[idx] && validItems[idx].gtcoLotId) || '').trim(),
       gtcoTargetType: String((validItems[idx] && validItems[idx].gtcoTargetType) || '').trim(),
       gtcoTargetId: String((validItems[idx] && validItems[idx].gtcoTargetId) || '').trim(),
-      gtcoUnitKg: parseNum(validItems[idx] && validItems[idx].gtcoUnitKg) || 0
+      gtcoUnitKg: parseNum(validItems[idx] && validItems[idx].gtcoUnitKg) || 0,
+      gtcoWeighedNetQty: parseNum(validItems[idx] && validItems[idx].gtcoWeighedNetQty) || 0,
+      gtcoWeighedRate: parseNum(validItems[idx] && validItems[idx].gtcoWeighedRate) || 0
     }));
     const firmSnapshot = { ...getActiveFirm() };
 
@@ -1045,7 +1065,12 @@
       bags: item.bags !== undefined && item.bags !== '' ? String(item.bags) : '',
       netQty: item.netQty !== undefined && item.netQty !== '' ? String(item.netQty) : '',
       rate: item.rate !== undefined && item.rate !== '' ? String(item.rate) : '',
-      gtcoLotId: item.gtcoLotId || ''
+      gtcoLotId: item.gtcoLotId || '',
+      gtcoTargetType: item.gtcoTargetType || '',
+      gtcoTargetId: item.gtcoTargetId || '',
+      gtcoUnitKg: item.gtcoUnitKg || '',
+      gtcoWeighedNetQty: item.gtcoWeighedNetQty !== undefined && item.gtcoWeighedNetQty !== '' ? String(item.gtcoWeighedNetQty) : '',
+      gtcoWeighedRate: item.gtcoWeighedRate !== undefined && item.gtcoWeighedRate !== '' ? String(item.gtcoWeighedRate) : ''
     }));
 
     els.chargePhonePostage.value = String(bill.phonePostage ?? 0);
@@ -1797,7 +1822,14 @@
         : parseNum(lot.unweighedBags);
       const availBags = Math.max(0, round2(baseBags - outwardBags));
       const bags = isSold ? Math.max(availBags, parseNum(lot.weighedBags) || parseNum(lot.unweighedBags)) : availBags;
-      const netQtyQntl = round3((bags * unitKg) / 100);
+      const baseInitialKg = parseNum(lot.initialWeighedNetKg) > 0 ? parseNum(lot.initialWeighedNetKg) : round2(baseBags * unitKg);
+      const initialWeighedKg = baseBags > 0 ? round2((bags / baseBags) * baseInitialKg) : round2(bags * unitKg);
+      const currentKgRaw = isSold
+        ? (parseNum(lot.soldNetKg) > 0 ? parseNum(lot.soldNetKg) : initialWeighedKg)
+        : (parseNum(lot.currentNetKg) > 0 ? (baseBags > 0 ? round2((bags / baseBags) * parseNum(lot.currentNetKg)) : parseNum(lot.currentNetKg)) : initialWeighedKg);
+      const netQtyQntl = round3(currentKgRaw / 100);
+      const weighedNetQtyQntl = round3(initialWeighedKg / 100);
+      const weighedRatePerQtl = parseNum(lot.weighedRatePerQtl) || parseNum(lot.purchaseRatePerQtl) || 0;
 
       const farmer = farmerMap.get(lot.farmerId);
       const farmerName = lot.sourceType === 'market'
@@ -1827,6 +1859,8 @@
         bags,
         unitKg,
         netQtyQntl,
+        weighedNetQtyQntl,
+        weighedRatePerQtl,
         ratePerQtl: isSold && parseNum(lot.ratePerQtl) > 0 ? parseNum(lot.ratePerQtl) : 0,
         buyerName: isSold && buyer ? buyer.name : '',
         status: lot.status || 'Stored (Unweighed)',
@@ -1844,8 +1878,12 @@
       const commodityName = mapGtcoCommodityName(comm);
       const unitKg = parseNum(sl.bagSizeKg) || 50;
       const bags = parseNum(sl.bags);
-      const totalKg = parseNum(sl.totalKg) > 0 ? parseNum(sl.totalKg) : bags * unitKg;
-      const netQtyQntl = round3(totalKg / 100);
+      const totalKg = parseNum(sl.totalKg) > 0 ? parseNum(sl.totalKg) : round2(bags * unitKg);
+      const initialKg = parseNum(sl.initialWeighedNetKg) > 0 ? parseNum(sl.initialWeighedNetKg) : totalKg;
+      const activeKg = isSold && parseNum(sl.soldNetKg) > 0 ? parseNum(sl.soldNetKg) : totalKg;
+      const netQtyQntl = round3(activeKg / 100);
+      const weighedNetQtyQntl = round3(initialKg / 100);
+      const weighedRatePerQtl = parseNum(sl.weighedRatePerQtl) || 0;
       const isSold = sl.status === 'Sold';
       const shopId = sl.shopId || '';
       const shop = shopMap.get(shopId);
@@ -1867,6 +1905,8 @@
         bags,
         unitKg,
         netQtyQntl,
+        weighedNetQtyQntl,
+        weighedRatePerQtl,
         ratePerQtl: isSold && parseNum(sl.ratePerQtl) > 0 ? parseNum(sl.ratePerQtl) : 0,
         buyerName: isSold && buyer ? buyer.name : '',
         status: sl.status || 'Weighed (Not Sold)',
@@ -1979,6 +2019,8 @@
         <td class="num-col tabular"><strong>${formatBags(entry.bags)}</strong> <small>(${entry.unitKg}kg)</small></td>
         <td class="num-col tabular">
           <strong>${formatQty(entry.netQtyQntl)}</strong>
+          ${entry.weighedNetQtyQntl > 0 && round2(entry.weighedNetQtyQntl * 100) !== round2(entry.netQtyQntl * 100) ? `<br><small>(wgh: ${formatQty(entry.weighedNetQtyQntl)})</small>` : ''}
+          ${entry.weighedRatePerQtl > 0 ? `<br><small>@ ₹${entry.weighedRatePerQtl}</small>` : ''}
           ${entry.isEstimated ? '<br><small>(est. unweighed)</small>' : ''}
         </td>
         <td><span class="gtco-status-badge ${statusCls}">${escapeHTML(entry.status)}</span></td>
@@ -2033,6 +2075,8 @@
     targetRow.gtcoTargetType = entry.targetType || '';
     targetRow.gtcoTargetId = entry.targetId || '';
     targetRow.gtcoUnitKg = entry.unitKg || 50;
+    targetRow.gtcoWeighedNetQty = entry.weighedNetQtyQntl > 0 ? String(entry.weighedNetQtyQntl) : (entry.netQtyQntl > 0 ? String(entry.netQtyQntl) : '');
+    targetRow.gtcoWeighedRate = entry.weighedRatePerQtl > 0 ? String(entry.weighedRatePerQtl) : '';
 
     if (entry.ratePerQtl > 0 && !parseNum(targetRow.rate)) {
       targetRow.rate = String(entry.ratePerQtl);
@@ -2072,6 +2116,8 @@
         commodity: params.get('commodity') || '',
         bags: params.get('bags') || '',
         netQty: params.get('netQty') || '',
+        weighedNetQty: params.get('weighedNetQty') || '',
+        weighedRatePerQtl: params.get('weighedRatePerQtl') || '',
         unitKg: parseNum(params.get('unitKg')) || 50
       };
     } else {
@@ -2104,7 +2150,9 @@
       gtcoLotId: handoff.lotId || '',
       gtcoTargetType: handoff.targetType || '',
       gtcoTargetId: handoff.targetId || '',
-      gtcoUnitKg: handoff.unitKg || 50
+      gtcoUnitKg: handoff.unitKg || 50,
+      gtcoWeighedNetQty: handoff.weighedNetQty || handoff.netQty || '',
+      gtcoWeighedRate: handoff.weighedRatePerQtl || ''
     }];
 
     renderFirmUI();
@@ -2112,8 +2160,11 @@
     els.billNo.value = String(getNextBillNo(state.activeFirmId, currentBillType));
     recalculateFormTotals();
 
+    const wghQ = parseNum(handoff.weighedNetQty || handoff.netQty);
+    const wghRate = parseNum(handoff.weighedRatePerQtl);
+    const wghRefText = `${wghQ > 0 ? ` · Weighed: ${formatQty(wghQ)} Qtl` : ''}${wghRate > 0 ? ` @ ₹${wghRate}/Qtl` : ''}`;
     els.gtcoHandoffLabel.textContent =
-      `Lot ${handoff.lotId} · ${handoff.farmer || 'Stock'} · ${handoff.commodity} (${handoff.bags || 0} Bags / ${handoff.netQty || 0} Qntl) — Enter Buyer & Rate and click Save Bill.`;
+      `Lot ${handoff.lotId} · ${handoff.farmer || 'Stock'} · ${handoff.commodity} (${handoff.bags || 0} Bags / ${handoff.netQty || 0} Qntl${wghRefText}) — Adjust Net Qty if weight varied, enter Buyer & Rate and click Save Bill.`;
     els.gtcoHandoffBanner.classList.remove('hidden');
 
     if (params.get('from') === 'gtco' && window.history && window.history.replaceState) {
@@ -2181,8 +2232,14 @@
         const sellBags = Math.min(availBags, Math.max(1, Math.round(item.bags) || availBags));
         if (sellBags <= 0) return;
 
-        const totalPayable = item.value > 0 ? item.value : round2((sellBags * unitKg * item.rate) / 100);
+        const parentWeighedKg = parseNum(sl.initialWeighedNetKg) > 0
+          ? parseNum(sl.initialWeighedNetKg)
+          : (parseNum(sl.totalKg) > 0 ? parseNum(sl.totalKg) : round2(availBags * unitKg));
         const isPartial = sellBags < availBags;
+        const weighedShareKg = isPartial && availBags > 0 ? round2((sellBags / availBags) * parentWeighedKg) : parentWeighedKg;
+        const soldNetKg = parseNum(item.netQty) > 0 ? round2(parseNum(item.netQty) * 100) : weighedShareKg;
+        const weightVarianceKg = round2(soldNetKg - weighedShareKg);
+        const totalPayable = item.value > 0 ? item.value : round2((soldNetKg * item.rate) / 100);
 
         if (isPartial) {
           const soldCode = nextSplitLotCode(sl.shopLotId, gtco.shopStockLots, 'shopLotId');
@@ -2201,6 +2258,9 @@
             commodityId: sl.commodityId,
             bags: sellBags,
             bagSizeKg: unitKg,
+            initialWeighedNetKg: weighedShareKg,
+            soldNetKg,
+            weightVarianceKg,
             totalKg: soldKg,
             status: 'Sold',
             buyerId: buyer.id,
@@ -2212,6 +2272,7 @@
           };
           sl.bags = remBags;
           sl.totalKg = remKg;
+          sl.initialWeighedNetKg = remKg;
 
           const origConv = (gtco.looseConversions || []).find((c) => c.shopLotId === sl.shopLotId);
           if (origConv) {
@@ -2245,12 +2306,18 @@
             dateTime: soldDateTime,
             soldBags: sellBags,
             bagSizeKg: unitKg,
+            weighedNetKg: weighedShareKg,
+            soldNetKg,
+            weightVarianceKg,
             residualLooseKg: 0,
             ratePerQtl: item.rate,
             totalBuyerPayable: totalPayable
           });
         } else {
           sl.status = 'Sold';
+          sl.initialWeighedNetKg = parentWeighedKg;
+          sl.soldNetKg = soldNetKg;
+          sl.weightVarianceKg = weightVarianceKg;
           sl.buyerId = buyer.id;
           sl.billNumber = savedBill.billNo;
           sl.ratePerQtl = item.rate;
@@ -2270,6 +2337,9 @@
             dateTime: soldDateTime,
             soldBags: sellBags,
             bagSizeKg: unitKg,
+            weighedNetKg: parentWeighedKg,
+            soldNetKg,
+            weightVarianceKg,
             residualLooseKg: 0,
             ratePerQtl: item.rate,
             totalBuyerPayable: totalPayable
@@ -2291,8 +2361,18 @@
 
         const unitKg = parseNum(lot.weighUnitKg) || item.gtcoUnitKg || 50;
         const sellBags = Math.min(availBags, Math.max(1, Math.round(item.bags) || availBags));
-        const totalPayable = item.value > 0 ? item.value : round2((sellBags * unitKg * item.rate) / 100);
+        const origWeighedBags = parseNum(lot.weighedBags) || availBags;
+        const parentWeighedKg = parseNum(lot.initialWeighedNetKg) > 0
+          ? parseNum(lot.initialWeighedNetKg)
+          : round2(origWeighedBags * unitKg);
         const isPartial = sellBags < availBags;
+        const childWeighedKg = isPartial && origWeighedBags > 0
+          ? round2((sellBags / origWeighedBags) * parentWeighedKg)
+          : parentWeighedKg;
+        const soldNetKg = parseNum(item.netQty) > 0 ? round2(parseNum(item.netQty) * 100) : childWeighedKg;
+        const weightVarianceKg = round2(soldNetKg - childWeighedKg);
+        const weighedRatePerQtl = parseNum(lot.weighedRatePerQtl) || parseNum(lot.purchaseRatePerQtl) || 0;
+        const totalPayable = item.value > 0 ? item.value : round2((soldNetKg * item.rate) / 100);
 
         if (isPartial) {
           const soldLotId = nextSplitLotCode(lot.lotId, gtco.inwardLots, 'lotId');
@@ -2309,6 +2389,7 @@
             farmerId: lot.farmerId || '',
             purchaseSource: lot.purchaseSource || '',
             purchaseRatePerQtl: lot.purchaseRatePerQtl || 0,
+            weighedRatePerQtl,
             commodityId: lot.commodityId,
             unweighedBags: rawMoved,
             arrivalDateTime: lot.arrivalDateTime,
@@ -2316,6 +2397,10 @@
             status: 'Sold',
             weighedBags: sellBags,
             weighUnitKg: unitKg,
+            initialWeighedNetKg: childWeighedKg,
+            soldNetKg,
+            currentNetKg: soldNetKg,
+            weightVarianceKg,
             residualLooseKg: 0,
             weighedDateTime: lot.weighedDateTime || soldDateTime,
             buyerId: buyer.id,
@@ -2328,6 +2413,10 @@
 
           lot.weighedBags = Math.max(0, origWeighed - sellBags);
           lot.unweighedBags = Math.max(lot.weighedBags, Math.round((origRaw - rawMoved) * 10) / 10);
+          lot.initialWeighedNetKg = Math.max(0, round2(parentWeighedKg - childWeighedKg));
+          if (parseNum(lot.currentNetKg) > 0) {
+            lot.currentNetKg = Math.max(0, round2(parseNum(lot.currentNetKg) - childWeighedKg));
+          }
           if (lot.status === 'Stored (Unweighed)') {
             lot.status = 'Weighed (Not Sold)';
           }
@@ -2349,6 +2438,10 @@
             dateTime: soldDateTime,
             soldBags: sellBags,
             bagSizeKg: unitKg,
+            weighedNetKg: childWeighedKg,
+            soldNetKg,
+            weightVarianceKg,
+            weighedRatePerQtl,
             residualLooseKg: 0,
             ratePerQtl: item.rate,
             totalBuyerPayable: totalPayable
@@ -2357,6 +2450,11 @@
           lot.status = 'Sold';
           lot.weighedBags = sellBags;
           lot.weighUnitKg = unitKg;
+          lot.initialWeighedNetKg = parentWeighedKg;
+          lot.soldNetKg = soldNetKg;
+          lot.currentNetKg = soldNetKg;
+          lot.weightVarianceKg = weightVarianceKg;
+          lot.weighedRatePerQtl = weighedRatePerQtl;
           lot.weighedDateTime = lot.weighedDateTime || soldDateTime;
           lot.buyerId = buyer.id;
           lot.billNumber = savedBill.billNo;
@@ -2374,7 +2472,7 @@
             toShopId: lot.currentShopId,
             toLocationId: lot.locationId,
             bags: sellBags,
-            reason: `Sold to ${buyer.name} via APMC-BILLS (Bill #${savedBill.billNo})`,
+            reason: `Sold to ${buyer.name} via APMC-BILLS (${soldNetKg} kg sold vs ${parentWeighedKg} kg weighed${weightVarianceKg ? `, ${weightVarianceKg > 0 ? '+' : ''}${weightVarianceKg}kg` : ''}) (Bill #${savedBill.billNo})`,
             vehicleNo: '',
             notes: ''
           });
@@ -2393,6 +2491,10 @@
             dateTime: soldDateTime,
             soldBags: sellBags,
             bagSizeKg: unitKg,
+            weighedNetKg: parentWeighedKg,
+            soldNetKg,
+            weightVarianceKg,
+            weighedRatePerQtl,
             residualLooseKg: lot.residualLooseKg || 0,
             ratePerQtl: item.rate,
             totalBuyerPayable: totalPayable
@@ -2542,6 +2644,12 @@
       const rowValue = round2(Math.max(0, parseNum(item.netQty)) * Math.max(0, parseNum(item.rate)));
       const amountCell = tr.querySelector('.row-amount-cell');
       if (amountCell) amountCell.textContent = formatINR(rowValue);
+      const varEl = tr.querySelector('.gtco-qty-variance');
+      if (varEl && item.gtcoLotId) {
+        const vInfo = buildGtcoQtyVarianceInfo(item);
+        varEl.textContent = vInfo.text;
+        varEl.className = `gtco-qty-variance ${vInfo.cls}`;
+      }
       recalculateFormTotals();
     });
 

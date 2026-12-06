@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>APMC Billing Portal — Sedam | Tax-Paid &amp; Unpaid Bills</title>
-  <link rel="stylesheet" href="style.css?v=5.0">
-  <script src="script.js?v=5.0" defer></script>
+  <link rel="stylesheet" href="style.css?v=5.1">
+  <script src="script.js?v=5.1" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -500,9 +500,9 @@
             <small class="modal-subtitle" id="gtco-target-row-label">Click any stock row to auto-fill Farmer, Commodity, Bags &amp; Net Qty</small>
           </div>
           <div class="modal-header-actions">
-            <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
-              Open GTCO Stock Tracker &#8599;
-            </a>
+            <button type="button" class="btn btn-stock btn-sm" id="btn-pick-in-gtco-window" title="Open GTCO Stock Tracker to view and select stock directly">
+              &#128279; Open GTCO Stock Tracker &#8599;
+            </button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-gtco-stock">
               &#8635; Refresh Sync
             </button>
@@ -530,6 +530,7 @@
                 <option value="active">Active Stock (Not Sold)</option>
                 <option value="weighed">Weighed (Not Sold)</option>
                 <option value="unweighed">Stored (Unweighed)</option>
+                <option value="sold">Sold Lots</option>
                 <option value="all">All Lots (Incl. Sold)</option>
               </select>
             </div>
@@ -556,8 +557,13 @@
           <div id="gtco-empty-state" class="empty-state hidden">
             <p><strong id="gtco-empty-title">No matching GTCO Stock Tracker lots found.</strong></p>
             <p class="empty-sub" id="gtco-empty-sub">
-              Add or weigh stock in <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" target="_blank" rel="noopener noreferrer">GTCO Stock Tracker</a> in this same browser to sync live, or enter items manually in the bill form.
+              Open GTCO Stock Tracker in this browser to load live stock, or pick a lot directly from GTCO Stock Tracker.
             </p>
+            <div style="margin-top: 12px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-empty-open-gtco">
+                &#128279; Open GTCO Stock Tracker &amp; Pick Stock &#8599;
+              </button>
+            </div>
           </div>
         </div>
 

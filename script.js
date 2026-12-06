@@ -9,6 +9,8 @@
 
   const STORAGE_KEY = 'apmc_billing_portal_v1';
   const PENDING_BILL_HANDOFF_KEY = 'gtco_pending_bill_handoff_v1';
+  const GTCO_TRACKER_URL = 'https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/';
+  const GTCO_BRIDGE_CHANNEL = 'gtco_apmc_bridge_v1';
   const GTCO_STORAGE_KEYS = [
     'gtco_stock_tracker_v6',
     'gtco_stock_tracker_v5',
@@ -73,6 +75,8 @@
   let pendingConfirmAction = null;
   let formItems = [];
   let gtcoPickerTargetRowId = null; // null => auto-select empty/new row
+  let gtcoStatusFilterTouched = false;
+  let gtcoBridgeChannel = null;
 
   /* ------------------------------------------------------------------------
      Utility & Formatting Helpers
@@ -450,6 +454,8 @@
 
     modalGtcoStock: document.getElementById('modal-gtco-stock'),
     gtcoTargetRowLabel: document.getElementById('gtco-target-row-label'),
+    btnPickInGtcoWindow: document.getElementById('btn-pick-in-gtco-window'),
+    btnEmptyOpenGtco: document.getElementById('btn-empty-open-gtco'),
     btnRefreshGtcoStock: document.getElementById('btn-refresh-gtco-stock'),
     gtcoSyncStatus: document.getElementById('gtco-sync-status'),
     gtcoSearch: document.getElementById('gtco-search'),
@@ -1878,13 +1884,13 @@
       const commodityName = mapGtcoCommodityName(comm);
       const unitKg = parseNum(sl.bagSizeKg) || 50;
       const bags = parseNum(sl.bags);
+      const isSold = sl.status === 'Sold';
       const totalKg = parseNum(sl.totalKg) > 0 ? parseNum(sl.totalKg) : round2(bags * unitKg);
       const initialKg = parseNum(sl.initialWeighedNetKg) > 0 ? parseNum(sl.initialWeighedNetKg) : totalKg;
       const activeKg = isSold && parseNum(sl.soldNetKg) > 0 ? parseNum(sl.soldNetKg) : totalKg;
       const netQtyQntl = round3(activeKg / 100);
       const weighedNetQtyQntl = round3(initialKg / 100);
       const weighedRatePerQtl = parseNum(sl.weighedRatePerQtl) || 0;
-      const isSold = sl.status === 'Sold';
       const shopId = sl.shopId || '';
       const shop = shopMap.get(shopId);
       const loc = locMap.get(sl.locationId);
@@ -1945,21 +1951,26 @@
     const activeCount = entries.filter((e) => e.isActive).length;
     const weighedCount = entries.filter((e) => e.isActive && e.isWeighed).length;
     const unweighedCount = entries.filter((e) => e.isActive && !e.isWeighed).length;
+    const soldCount = entries.filter((e) => e.isSold).length;
+
+    if (found && entries.length > 0 && activeCount === 0 && !gtcoStatusFilterTouched && els.gtcoFilterStatus.value === 'active') {
+      els.gtcoFilterStatus.value = 'all';
+    }
 
     if (found) {
       els.gtcoSyncStatus.className = 'gtco-sync-banner synced';
       els.gtcoSyncStatus.innerHTML = `
-        <span>&#9989; Live synced with GTCO Stock Tracker: <strong>${activeCount} active lot(s)</strong> (${weighedCount} weighed · ${unweighedCount} stored unweighed)</span>
+        <span>&#9989; Live synced with GTCO Stock Tracker: <strong>${activeCount} active lot(s)</strong> (${weighedCount} weighed · ${unweighedCount} stored unweighed${soldCount > 0 ? ` · ${soldCount} sold` : ''})</span>
         <span>Total entries in tracker: ${entries.length}</span>
       `;
-      els.gtcoSyncKeyInfo.innerHTML = `Synced via shared browser storage (<code>${escapeHTML(storageKey)}</code>)`;
+      els.gtcoSyncKeyInfo.innerHTML = `Synced via shared storage (<code>${escapeHTML(storageKey)}</code>)`;
     } else {
       els.gtcoSyncStatus.className = 'gtco-sync-banner empty';
       els.gtcoSyncStatus.innerHTML = `
         <span>&#9432; No GTCO Stock Tracker entries found in this browser's storage yet.</span>
-        <span>Open GTCO Stock Tracker in the same browser to sync live, or enter items manually.</span>
+        <span>Click <strong>Open GTCO Stock Tracker</strong> to view &amp; pick live stock, or import a JSON backup.</span>
       `;
-      els.gtcoSyncKeyInfo.innerHTML = `Waiting for shared browser storage (<code>gtco_stock_tracker_v6</code>)`;
+      els.gtcoSyncKeyInfo.innerHTML = `Waiting for shared storage (<code>gtco_stock_tracker_v6</code>)`;
     }
 
     const query = String(els.gtcoSearch.value || '').trim().toLowerCase();
@@ -1971,6 +1982,7 @@
       if (statusFilter === 'active' && !entry.isActive) return false;
       if (statusFilter === 'weighed' && !(entry.isActive && entry.isWeighed)) return false;
       if (statusFilter === 'unweighed' && !(entry.isActive && !entry.isWeighed)) return false;
+      if (statusFilter === 'sold' && !entry.isSold) return false;
 
       if (query) {
         const hay = [
@@ -2034,8 +2046,12 @@
     });
   }
 
+  let lastHandledGtcoBridgeMsgId = '';
+
   function openGtcoStockModal(targetRowId = null) {
     gtcoPickerTargetRowId = targetRowId;
+    gtcoStatusFilterTouched = false;
+    if (els.gtcoFilterStatus) els.gtcoFilterStatus.value = 'active';
     if (targetRowId) {
       const idx = formItems.findIndex((r) => r.id === targetRowId);
       els.gtcoTargetRowLabel.textContent = idx >= 0
@@ -2048,9 +2064,36 @@
     openModal('modal-gtco-stock');
   }
 
-  function applyGtcoEntryToBill(uid) {
-    const { entries } = getGtcoStockData();
-    const entry = entries.find((e) => e.uid === uid);
+  function normalizeGtcoPayload(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const commodityName = raw.commodityName || raw.commodity || '';
+    const farmerName = raw.farmerName || raw.farmer || '';
+    const bags = parseNum(raw.bags);
+    const netQtyQntl = parseNum(raw.netQtyQntl !== undefined ? raw.netQtyQntl : raw.netQty);
+    const weighedNetQtyQntl = parseNum(
+      raw.weighedNetQtyQntl !== undefined ? raw.weighedNetQtyQntl : (raw.weighedNetQty !== undefined ? raw.weighedNetQty : netQtyQntl)
+    );
+    const weighedRatePerQtl = parseNum(raw.weighedRatePerQtl);
+    const ratePerQtl = parseNum(raw.ratePerQtl);
+
+    return {
+      lotId: String(raw.lotId || ''),
+      targetType: String(raw.targetType || ''),
+      targetId: String(raw.targetId || ''),
+      unitKg: parseNum(raw.unitKg) || 50,
+      commodityName,
+      farmerName,
+      bags,
+      netQtyQntl,
+      weighedNetQtyQntl,
+      weighedRatePerQtl,
+      ratePerQtl,
+      buyerName: String(raw.buyerName || '')
+    };
+  }
+
+  function applyGtcoPayloadToBill(raw) {
+    const entry = normalizeGtcoPayload(raw);
     if (!entry) return;
 
     let targetRow = gtcoPickerTargetRowId
@@ -2097,6 +2140,66 @@
     }
 
     showToast(`Auto-filled Lot ${entry.lotId}: ${entry.farmerName} · ${entry.commodityName} (${formatBags(entry.bags)} bags / ${formatQty(entry.netQtyQntl)} Qntl).`);
+  }
+
+  function applyGtcoEntryToBill(uid) {
+    const { entries } = getGtcoStockData();
+    const entry = entries.find((e) => e.uid === uid);
+    if (!entry) return;
+    applyGtcoPayloadToBill(entry);
+  }
+
+  function syncGtcoSnapshotFromMessage(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.inwardLots)) return false;
+    try {
+      localStorage.setItem(GTCO_STORAGE_KEYS[0], JSON.stringify(snapshot));
+      updateGtcoStockCountBadge();
+      refreshDatalists();
+      if (!els.modalGtcoStock.classList.contains('hidden')) {
+        renderGtcoStockModal();
+      }
+      return true;
+    } catch (err) {
+      console.warn('Could not sync GTCO snapshot to storage', err);
+      return false;
+    }
+  }
+
+  function resolveGtcoTrackerBaseUrl() {
+    if (typeof window !== 'undefined' && window.GTCO_TRACKER_BASE_URL) {
+      return window.GTCO_TRACKER_BASE_URL;
+    }
+    if (typeof window !== 'undefined' && /^\/APMC-BILLS(?:\/|$)/i.test(window.location.pathname || '')) {
+      return `${window.location.origin}/GTCO-STOCK-TRACKEr/`;
+    }
+    return GTCO_TRACKER_URL;
+  }
+
+  function openGtcoWindowPicker() {
+    const baseUrl = resolveGtcoTrackerBaseUrl();
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const pickerUrl = `${baseUrl}${sep}pickFor=apmc-bills`;
+    const popup = window.open(pickerUrl, 'gtcoStockPicker');
+    if (popup) {
+      try { popup.focus(); } catch (err) { /* ignore focus errors */ }
+      showToast('Opened GTCO Stock Tracker — click Sell / Select for Bill on any lot to bring it here.');
+    } else {
+      window.location.href = pickerUrl;
+    }
+  }
+
+  function handleGtcoBridgeMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.msgId && msg.msgId === lastHandledGtcoBridgeMsgId) return;
+    if (msg.msgId) lastHandledGtcoBridgeMsgId = msg.msgId;
+
+    if (msg.snapshot) {
+      syncGtcoSnapshotFromMessage(msg.snapshot);
+    }
+    if (msg.type === 'GTCO_SELECT_LOT' && msg.payload) {
+      try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (err) { /* ignore */ }
+      applyGtcoPayloadToBill(msg.payload);
+    }
   }
 
   function applyIncomingGtcoHandoff() {
@@ -2599,9 +2702,18 @@
       refreshDatalists();
       showToast('Refreshed GTCO Stock Tracker sync.');
     });
+    if (els.btnPickInGtcoWindow) {
+      els.btnPickInGtcoWindow.addEventListener('click', openGtcoWindowPicker);
+    }
+    if (els.btnEmptyOpenGtco) {
+      els.btnEmptyOpenGtco.addEventListener('click', openGtcoWindowPicker);
+    }
     els.gtcoSearch.addEventListener('input', renderGtcoStockModal);
     els.gtcoFilterShop.addEventListener('change', renderGtcoStockModal);
-    els.gtcoFilterStatus.addEventListener('change', renderGtcoStockModal);
+    els.gtcoFilterStatus.addEventListener('change', () => {
+      gtcoStatusFilterTouched = true;
+      renderGtcoStockModal();
+    });
 
     els.gtcoStockTbody.addEventListener('click', (event) => {
       const row = event.target.closest('tr[data-gtco-uid]');
@@ -2614,7 +2726,28 @@
       if (file) handleImportGtcoJsonFile(file);
     });
 
-    // Cross-tab live sync with GTCO Stock Tracker
+    // Cross-tab & cross-window live sync with GTCO Stock Tracker
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        gtcoBridgeChannel = new BroadcastChannel(GTCO_BRIDGE_CHANNEL);
+        gtcoBridgeChannel.onmessage = (event) => handleGtcoBridgeMessage(event.data);
+      }
+    } catch (err) {
+      console.warn('BroadcastChannel unavailable for GTCO bridge', err);
+    }
+
+    window.addEventListener('message', (event) => {
+      const allowedOrigins = new Set([window.location.origin]);
+      try { allowedOrigins.add(new URL(GTCO_TRACKER_URL).origin); } catch (err) { /* ignore */ }
+      if (typeof window.GTCO_TRACKER_BASE_URL === 'string' && window.GTCO_TRACKER_BASE_URL) {
+        try {
+          allowedOrigins.add(new URL(window.GTCO_TRACKER_BASE_URL, window.location.href).origin);
+        } catch (err) { /* ignore */ }
+      }
+      if (!allowedOrigins.has(event.origin)) return;
+      handleGtcoBridgeMessage(event.data);
+    });
+
     window.addEventListener('storage', (event) => {
       if (GTCO_STORAGE_KEYS.includes(event.key)) {
         updateGtcoStockCountBadge();
@@ -2626,6 +2759,9 @@
     });
     window.addEventListener('focus', () => {
       updateGtcoStockCountBadge();
+      if (!els.modalGtcoStock.classList.contains('hidden')) {
+        renderGtcoStockModal();
+      }
     });
 
     // Add Row

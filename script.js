@@ -77,6 +77,7 @@
   let gtcoPickerTargetRowId = null; // null => auto-select empty/new row
   let gtcoStatusFilterTouched = false;
   let gtcoBridgeChannel = null;
+  let suppressCloudMark = false;
 
   /* ------------------------------------------------------------------------
      Utility & Formatting Helpers
@@ -375,6 +376,9 @@
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (window.GtcoSyncEngine && !suppressCloudMark) {
+        window.GtcoSyncEngine.markLocalChanged('apmc');
+      }
       return true;
     } catch (err) {
       showToast('Storage save failed (browser storage full or restricted). Export JSON backup.', true);
@@ -1708,8 +1712,41 @@
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || ''));
+        if (parsed && typeof parsed === 'object' && (parsed.app === 'gtco-apmc-unified-backup' || (parsed.gtco_stock_tracker_v6 && typeof parsed.gtco_stock_tracker_v6 === 'object') || (parsed.apmc_billing_portal_v1 && typeof parsed.apmc_billing_portal_v1 === 'object') || Array.isArray(parsed.inwardLots))) {
+          if (!window.GtcoSyncEngine) {
+            showToast('Sync engine unavailable. Reload the page.', true);
+            return;
+          }
+          const gLots = parsed.gtco_stock_tracker_v6 && Array.isArray(parsed.gtco_stock_tracker_v6.inwardLots)
+            ? parsed.gtco_stock_tracker_v6.inwardLots.length
+            : (Array.isArray(parsed.inwardLots) ? parsed.inwardLots.length : 0);
+          const aBills = parsed.apmc_billing_portal_v1 && Array.isArray(parsed.apmc_billing_portal_v1.bills)
+            ? parsed.apmc_billing_portal_v1.bills.length
+            : 0;
+          askInPageConfirm({
+            title: 'Restore Unified Backup?',
+            message: `This backup contains ${gLots} GTCO stock lot(s) and ${aBills} APMC bill(s). Restoring replaces local data on this device.`,
+            confirmText: 'Restore Data',
+            danger: true,
+            onConfirm: () => {
+              suppressCloudMark = true;
+              try {
+                const res = window.GtcoSyncEngine.applyBackupObject(parsed);
+                loadState();
+                resetBillForm({ keepFirm: true, keepType: true });
+                refreshAllDerivedViews();
+                showToast(`Restored ${res.gtcoLots} lot(s) & ${res.apmcBills} bill(s).`);
+              } catch (err) {
+                showToast((err && err.message) || 'Could not restore backup file.', true);
+              } finally {
+                suppressCloudMark = false;
+              }
+            }
+          });
+          return;
+        }
         if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.bills) || !parsed.firms) {
-          showToast('Invalid backup file: expected APMC Billing Portal JSON.', true);
+          showToast('Invalid backup file: expected APMC Billing Portal or GTCO Unified JSON.', true);
           return;
         }
         const defaults = cloneDefaults();
@@ -2610,6 +2647,9 @@
     if (syncedCount > 0) {
       try {
         localStorage.setItem(loaded.key, JSON.stringify(gtco));
+        if (window.GtcoSyncEngine && !suppressCloudMark) {
+          window.GtcoSyncEngine.markLocalChanged('gtco');
+        }
       } catch (err) {
         return 0;
       }
@@ -2905,7 +2945,7 @@
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
-        ['modal-firm-settings', 'modal-print-preview', 'modal-confirm', 'modal-gtco-stock'].forEach(closeModal);
+        ['modal-firm-settings', 'modal-print-preview', 'modal-confirm', 'modal-gtco-stock', 'modal-sync'].forEach(closeModal);
       }
     });
 
@@ -2918,6 +2958,297 @@
   }
 
   /* ------------------------------------------------------------------------
+     Cross-Device Cloud Sync & Unified Backup Integration
+     ------------------------------------------------------------------------ */
+  function updateApmcSyncUI(summary) {
+    const engine = window.GtcoSyncEngine;
+    if (!engine) return;
+    const s = summary || engine.getStatusSummary();
+    const counts = engine.getBackupCounts();
+
+    const dot = document.getElementById('sync-header-dot');
+    const lbl = document.getElementById('sync-header-label');
+    if (dot) {
+      dot.classList.remove('synced', 'error');
+      if (s.isSyncing || (s.configured && !s.lastError)) dot.classList.add('synced');
+      else if (s.configured && s.lastError) dot.classList.add('error');
+    }
+    if (lbl) {
+      if (s.isSyncing) lbl.textContent = 'Syncing...';
+      else if (s.configured && s.lastError) lbl.textContent = 'Sync Err';
+      else if (s.configured) lbl.textContent = 'Synced';
+      else lbl.textContent = 'Sync / Backup';
+    }
+
+    const titleEl = document.getElementById('apmc-sync-status-title');
+    const subEl = document.getElementById('apmc-sync-status-sub');
+    if (titleEl) {
+      if (!s.configured) titleEl.textContent = 'Local Mode (Device Only)';
+      else if (s.isSyncing) titleEl.textContent = 'Syncing with Cloud...';
+      else if (s.lastError) titleEl.textContent = `Cloud Error: ${s.lastError}`;
+      else titleEl.textContent = `Connected (${s.provider === 'supabase' ? 'Supabase' : 'Firebase'} · ${s.roomId})`;
+    }
+    if (subEl) {
+      const countsTxt = `On device: ${counts.lots} stock lot(s), ${counts.bills} APMC bill(s)`;
+      if (s.lastCloudSyncAt) {
+        const when = new Date(s.lastCloudSyncAt).toLocaleString('en-IN');
+        subEl.textContent = `Last sync: ${when}${s.lastSyncedBy ? ` (${s.lastSyncedBy})` : ''} · ${countsTxt}`;
+      } else {
+        subEl.textContent = countsTxt;
+      }
+    }
+  }
+
+  function toggleApmcSyncProviderFields() {
+    const providerEl = document.getElementById('apmc-sync-provider');
+    const endpointLabel = document.getElementById('apmc-sync-endpoint-label');
+    const endpointInput = document.getElementById('apmc-sync-endpoint');
+    const apikeyLabel = document.getElementById('apmc-sync-apikey-label');
+    const apikeyInput = document.getElementById('apmc-sync-apikey');
+    const guideFb = document.getElementById('apmc-sync-guide-firebase');
+    const guideSb = document.getElementById('apmc-sync-guide-supabase');
+    if (!providerEl) return;
+
+    const isSupa = providerEl.value === 'supabase';
+    if (endpointLabel) endpointLabel.textContent = isSupa ? 'Supabase Project URL' : 'Firebase Realtime DB URL';
+    if (endpointInput) endpointInput.placeholder = isSupa ? 'https://xxxx.supabase.co' : 'https://your-project-default-rtdb.firebaseio.com';
+    if (apikeyLabel) apikeyLabel.textContent = isSupa ? 'Supabase Anon Key (Required)' : 'Database Secret / Auth (Optional)';
+    if (apikeyInput) apikeyInput.placeholder = isSupa ? 'eyJhbGciOi...' : 'Leave blank if test mode';
+    if (guideFb) guideFb.classList.toggle('hidden', isSupa);
+    if (guideSb) guideSb.classList.toggle('hidden', !isSupa);
+  }
+
+  function openApmcSyncModal() {
+    const engine = window.GtcoSyncEngine;
+    if (!engine) {
+      showToast('Sync engine unavailable.', true);
+      return;
+    }
+    const cfg = engine.readCfg();
+    const enabledEl = document.getElementById('apmc-sync-enabled');
+    const providerEl = document.getElementById('apmc-sync-provider');
+    const roomEl = document.getElementById('apmc-sync-room');
+    const endpointEl = document.getElementById('apmc-sync-endpoint');
+    const apikeyEl = document.getElementById('apmc-sync-apikey');
+    const deviceEl = document.getElementById('apmc-sync-device');
+    const autoEl = document.getElementById('apmc-sync-auto');
+
+    if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
+    if (providerEl) providerEl.value = cfg.provider || 'firebase';
+    if (roomEl) roomEl.value = cfg.roomId || 'gtco-patil-main';
+    if (endpointEl) endpointEl.value = cfg.endpoint || '';
+    if (apikeyEl) apikeyEl.value = cfg.apiKey || '';
+    if (deviceEl) deviceEl.value = cfg.deviceName || '';
+    if (autoEl) autoEl.checked = cfg.autoSync !== false;
+
+    toggleApmcSyncProviderFields();
+    updateApmcSyncUI();
+    openModal('modal-sync');
+  }
+
+  function saveApmcSyncFormConfig(requireEndpoint = true) {
+    const engine = window.GtcoSyncEngine;
+    if (!engine) return null;
+    const enabled = Boolean(document.getElementById('apmc-sync-enabled')?.checked);
+    const provider = document.getElementById('apmc-sync-provider')?.value || 'firebase';
+    const roomId = (document.getElementById('apmc-sync-room')?.value || 'gtco-patil-main').trim();
+    const endpoint = (document.getElementById('apmc-sync-endpoint')?.value || '').trim();
+    const apiKey = (document.getElementById('apmc-sync-apikey')?.value || '').trim();
+    const deviceName = (document.getElementById('apmc-sync-device')?.value || '').trim();
+    const autoSync = Boolean(document.getElementById('apmc-sync-auto')?.checked);
+
+    if ((enabled || requireEndpoint) && !endpoint) {
+      showToast('Enter your Firebase or Supabase URL first.', true);
+      return null;
+    }
+    if ((enabled || requireEndpoint) && provider === 'supabase' && !apiKey) {
+      showToast('Enter your Supabase Anon Key.', true);
+      return null;
+    }
+
+    return engine.saveCfg({
+      enabled,
+      provider,
+      roomId: roomId || 'gtco-patil-main',
+      endpoint,
+      apiKey,
+      deviceName,
+      autoSync
+    });
+  }
+
+  function initSyncIntegration() {
+    const engine = window.GtcoSyncEngine;
+    if (!engine) return;
+
+    engine.init({
+      appName: 'apmc',
+      onRemoteDataApplied: (scopes, source) => {
+        suppressCloudMark = true;
+        try {
+          if (scopes.includes('apmc')) {
+            loadState();
+            refreshAllDerivedViews();
+          }
+          if (scopes.includes('gtco') && typeof refreshGtcoPickerIfOpen === 'function') {
+            refreshGtcoPickerIfOpen();
+          }
+          if (source === 'cloud') {
+            showToast('Cloud update applied from linked device.');
+          }
+        } finally {
+          suppressCloudMark = false;
+          updateApmcSyncUI();
+        }
+      },
+      onStatusChange: (summary) => updateApmcSyncUI(summary),
+      onToast: (msg, isErr) => showToast(msg, isErr)
+    });
+
+    const openBtn = document.getElementById('btn-open-sync');
+    const ledgerBtn = document.getElementById('btn-ledger-open-sync');
+    const syncNowBtn = document.getElementById('btn-apmc-sync-now');
+    const backupBtn = document.getElementById('btn-apmc-backup-all');
+    const shareBtn = document.getElementById('btn-apmc-share-backup');
+    const restoreBtn = document.getElementById('btn-apmc-restore-all');
+    const restoreInput = document.getElementById('apmc-sync-restore-input');
+    const formEl = document.getElementById('form-apmc-cloud-sync');
+    const providerEl = document.getElementById('apmc-sync-provider');
+    const endpointEl = document.getElementById('apmc-sync-endpoint');
+    const enabledEl = document.getElementById('apmc-sync-enabled');
+    const pushBtn = document.getElementById('btn-apmc-sync-push');
+    const pullBtn = document.getElementById('btn-apmc-sync-pull');
+    const copyLinkBtn = document.getElementById('btn-apmc-copy-link');
+    const modalSyncEl = document.getElementById('modal-sync');
+
+    if (openBtn) openBtn.addEventListener('click', openApmcSyncModal);
+    if (ledgerBtn) ledgerBtn.addEventListener('click', openApmcSyncModal);
+    if (providerEl) providerEl.addEventListener('change', toggleApmcSyncProviderFields);
+    if (endpointEl && enabledEl) {
+      endpointEl.addEventListener('input', () => {
+        if (endpointEl.value.trim() && !enabledEl.checked && !engine.readCfg().endpoint) {
+          enabledEl.checked = true;
+        }
+      });
+    }
+    if (modalSyncEl) {
+      modalSyncEl.addEventListener('click', (event) => {
+        if (event.target === modalSyncEl || event.target.closest('[data-close-modal="modal-sync"]')) {
+          closeModal('modal-sync');
+        }
+      });
+    }
+
+    if (syncNowBtn) {
+      syncNowBtn.addEventListener('click', async () => {
+        try {
+          const res = await engine.syncNow('auto');
+          const msg = res.pulledScopes && res.pulledScopes.length
+            ? `Pulled updates (${res.pulledScopes.join(', ')}).`
+            : 'Cloud sync up to date.';
+          showToast(msg);
+          updateApmcSyncUI();
+        } catch (err) {
+          showToast((err && err.message) || 'Cloud sync failed.', true);
+        }
+      });
+    }
+
+    if (backupBtn) backupBtn.addEventListener('click', () => engine.downloadCombinedBackup());
+    if (shareBtn) shareBtn.addEventListener('click', () => engine.shareCombinedBackup());
+    if (restoreBtn && restoreInput) {
+      restoreBtn.addEventListener('click', () => {
+        restoreInput.value = '';
+        restoreInput.click();
+      });
+      restoreInput.addEventListener('change', () => {
+        const file = restoreInput.files && restoreInput.files[0];
+        if (!file) return;
+        suppressCloudMark = true;
+        engine.restoreFromFile(
+          file,
+          () => {
+            suppressCloudMark = false;
+            loadState();
+            resetBillForm({ keepFirm: true, keepType: true });
+            refreshAllDerivedViews();
+            updateApmcSyncUI();
+            closeModal('modal-sync');
+          },
+          () => {
+            suppressCloudMark = false;
+          }
+        );
+      });
+    }
+
+    if (formEl) {
+      formEl.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const saved = saveApmcSyncFormConfig(false);
+        if (!saved) return;
+        updateApmcSyncUI();
+        if (saved.enabled && saved.endpoint) {
+          try {
+            await engine.syncNow('auto');
+            showToast('Cloud Sync saved & connected.');
+            updateApmcSyncUI();
+          } catch (err) {
+            showToast(`Saved settings, but sync failed: ${(err && err.message) || 'Check URL'}`, true);
+          }
+        } else {
+          showToast('Cloud Sync settings saved.');
+        }
+      });
+    }
+
+    if (pushBtn) {
+      pushBtn.addEventListener('click', async () => {
+        if (!saveApmcSyncFormConfig(true)) return;
+        try {
+          await engine.syncNow('push');
+          showToast('Pushed Shop PC/Device data to Cloud.');
+          updateApmcSyncUI();
+        } catch (err) {
+          showToast((err && err.message) || 'Push failed.', true);
+        }
+      });
+    }
+
+    if (pullBtn) {
+      pullBtn.addEventListener('click', async () => {
+        if (!saveApmcSyncFormConfig(true)) return;
+        try {
+          await engine.syncNow('pull');
+          showToast('Pulled latest Cloud data to this device.');
+          updateApmcSyncUI();
+        } catch (err) {
+          showToast((err && err.message) || 'Pull failed.', true);
+        }
+      });
+    }
+
+    if (copyLinkBtn) {
+      copyLinkBtn.addEventListener('click', async () => {
+        if (!saveApmcSyncFormConfig(true)) return;
+        try {
+          const url = engine.buildMobileSetupLink();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            showToast('Magic Mobile Setup Link copied! Send it to your phone.');
+          } else {
+            window.prompt('Copy this Mobile Setup Link and open it on your phone:', url);
+          }
+        } catch (err) {
+          showToast((err && err.message) || 'Enter Cloud URL first.', true);
+        }
+      });
+    }
+
+    updateApmcSyncUI();
+  }
+
+  /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
   function init() {
@@ -2926,6 +3257,7 @@
     resetBillForm({ keepFirm: true, keepType: true });
     applyIncomingGtcoHandoff();
     refreshAllDerivedViews();
+    initSyncIntegration();
   }
 
   init();

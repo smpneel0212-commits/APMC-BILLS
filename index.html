@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>APMC Billing Portal — Sedam | Tax-Paid &amp; Unpaid Bills</title>
-  <link rel="stylesheet" href="style.css?v=5.1">
-  <script src="script.js?v=5.1" defer></script>
+  <link rel="stylesheet" href="style.css?v=6.0">
+  <script src="sync-engine.js?v=6.0" defer></script>
+  <script src="script.js?v=6.0" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -41,6 +42,10 @@
           <a href="https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/" class="btn btn-stock" id="btn-back-to-gtco" title="Back to GTCO Stock Tracker">
             &#8592; GTCO Stock
           </a>
+          <button type="button" class="btn btn-outline" id="btn-open-sync" title="PC <-> Mobile Sync & JSON Backup">
+            <span class="sync-dot" id="sync-header-dot"></span>
+            <span id="sync-header-label">Sync / Backup</span>
+          </button>
           <button type="button" class="btn btn-outline" id="btn-open-firm-settings">
             <span aria-hidden="true">&#9881;</span> Firm Settings
           </button>
@@ -332,8 +337,9 @@
             <div class="data-safety-bar">
               <span class="safety-label">Reports &amp; Backup:</span>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-export-csv">Export Filtered CSV</button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-backup-json">Backup JSON</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-backup-json">Backup Bills JSON</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-restore-json-trigger">Restore JSON</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-ledger-open-sync">&#9729; Sync All (PC &#8596; Mobile)</button>
               <input type="file" id="restore-json-input" accept=".json,application/json" class="hidden">
             </div>
           </div>
@@ -574,6 +580,102 @@
             <input type="file" id="gtco-json-input" accept=".json,application/json" class="hidden">
             <button type="button" class="btn btn-outline" data-close-modal="modal-gtco-stock">Close</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 5: CROSS-DEVICE SYNC & UNIFIED BACKUP -->
+    <div id="modal-sync" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-header">
+          <div>
+            <h3 id="sync-modal-title">&#9729; PC &#8596; Mobile Sync, Backup &amp; Restore</h3>
+            <small class="modal-subtitle">Sync both APMC Bills &amp; GTCO Stock Tracker across devices</small>
+          </div>
+          <button type="button" class="modal-close" data-close-modal="modal-sync" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="sync-status-card">
+            <div>
+              <strong id="apmc-sync-status-title">Mode: Local Browser Storage Only</strong>
+              <br><small id="apmc-sync-status-sub">0 stock lots &middot; 0 APMC bills</small>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-apmc-sync-now">Sync Now</button>
+          </div>
+
+          <div class="sync-section">
+            <h4>1. One-Tap Full Backup &amp; Restore (Zero Setup)</h4>
+            <p class="card-subtitle">Exports &amp; restores <strong>both</strong> GTCO Stock Tracker and APMC Bills together in one <code>.json</code> file.</p>
+            <div class="sync-actions-grid">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-apmc-backup-all">Backup All (.json)</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-apmc-share-backup">Share to Phone</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-apmc-restore-all">Restore (.json)</button>
+              <input type="file" id="apmc-sync-restore-input" accept=".json,application/json" class="hidden">
+            </div>
+          </div>
+
+          <form id="form-apmc-cloud-sync" class="sync-section">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <h4 style="margin:0;">2. Live Cloud Auto-Sync (Firebase / Supabase)</h4>
+              <label style="font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="apmc-sync-enabled"> Enable Cloud Sync
+              </label>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="apmc-sync-provider">Cloud Provider</label>
+                <select id="apmc-sync-provider">
+                  <option value="firebase">Firebase Realtime DB (Free &amp; Easiest)</option>
+                  <option value="supabase">Supabase REST Database (Free)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="apmc-sync-room">Shop Sync Room ID</label>
+                <input type="text" id="apmc-sync-room" placeholder="e.g. gtco-patil-main">
+              </div>
+              <div class="form-field">
+                <label for="apmc-sync-endpoint" id="apmc-sync-endpoint-label">Firebase Realtime DB URL</label>
+                <input type="url" id="apmc-sync-endpoint" placeholder="https://your-app-default-rtdb.firebaseio.com">
+              </div>
+              <div class="form-field">
+                <label for="apmc-sync-apikey" id="apmc-sync-apikey-label">Auth Secret / Key (Optional)</label>
+                <input type="password" id="apmc-sync-apikey" placeholder="Optional for Firebase; required for Supabase">
+              </div>
+              <div class="form-field">
+                <label for="apmc-sync-device">Device Name</label>
+                <input type="text" id="apmc-sync-device" placeholder="Shop PC / Sharnu Mobile">
+              </div>
+              <div class="form-field" style="justify-content:flex-end;">
+                <label style="flex-direction:row;align-items:center;gap:6px;">
+                  <input type="checkbox" id="apmc-sync-auto" checked style="width:auto;min-height:auto;"> Auto-sync every 15s
+                </label>
+              </div>
+            </div>
+
+            <div id="apmc-sync-guide-firebase" class="sync-guide-box">
+              <strong>Free Firebase Setup (2 mins):</strong> Firebase Console &rarr; Build &rarr; Realtime Database &rarr; Create Database (Test Mode) &rarr; paste the <code>https://...-rtdb.firebaseio.com</code> URL above.
+            </div>
+            <div id="apmc-sync-guide-supabase" class="sync-guide-box hidden">
+              <strong>Supabase SQL (run once):</strong>
+              <code class="sync-sql-code">create table if not exists public.gtco_sync_store (room_id text primary key, payload jsonb not null, updated_at bigint not null); alter table public.gtco_sync_store enable row level security; create policy "gtco_sync_all" on public.gtco_sync_store for all using (true) with check (true);</code>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-apmc-sync-push">Push PC &rarr; Cloud</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-apmc-sync-pull">Pull Cloud &rarr; Device</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-apmc-copy-link">Copy Mobile Link</button>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Save &amp; Sync</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="modal-footer">
+          <span class="safety-label">Uses the same Room ID &amp; backup format as GTCO Stock Tracker</span>
+          <button type="button" class="btn btn-outline" data-close-modal="modal-sync">Close</button>
         </div>
       </div>
     </div>

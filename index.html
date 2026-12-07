@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>APMC Billing Portal — Sedam | Tax-Paid &amp; Unpaid Bills</title>
-  <link rel="stylesheet" href="style.css?v=6.0">
+  <link rel="stylesheet" href="style.css?v=6.2">
   <script src="sync-engine.js?v=6.1" defer></script>
-  <script src="script.js?v=6.1" defer></script>
+  <script src="script.js?v=6.2" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -60,6 +60,9 @@
           </button>
           <button type="button" class="tab-btn" id="tab-ledger" data-tab="ledger">
             Saved Bills Ledger <span class="count-pill" id="ledger-count-badge">0</span>
+          </button>
+          <button type="button" class="tab-btn" id="tab-commission" data-tab="commission">
+            2% Commission Tracker <span class="count-pill" id="commission-count-badge">0</span>
           </button>
         </div>
       </nav>
@@ -247,6 +250,11 @@
                 <span class="calc-label">GRAND TOTAL</span>
                 <strong class="calc-val tabular" id="calc-grand-total">₹0.00</strong>
               </div>
+
+              <div class="calc-row calc-comm-net hidden" id="unpaid-net-comm-row">
+                <span class="calc-label">Net 2% Commission Kept (2% Comm. &minus; Less)</span>
+                <strong class="calc-val tabular" id="calc-net-commission">₹0.00</strong>
+              </div>
             </div>
           </div>
 
@@ -286,9 +294,9 @@
             <small class="kpi-sub" id="kpi-unpaid-sub">Goods Value: ₹0.00</small>
           </div>
           <div class="kpi-card kpi-indigo">
-            <span class="kpi-label">2.00% Trader Commission Earned</span>
+            <span class="kpi-label">Net 2% Commission (After Less)</span>
             <strong class="kpi-value tabular" id="kpi-commission-total">₹0.00</strong>
-            <small class="kpi-sub">From filtered Unpaid bills</small>
+            <small class="kpi-sub" id="kpi-commission-sub">Gross ₹0.00 &minus; Less ₹0.00</small>
           </div>
           <div class="kpi-card kpi-rose">
             <span class="kpi-label">0.60% APMC Tax Payable</span>
@@ -357,7 +365,7 @@
                   <th>Commodities / Farmers</th>
                   <th class="num-col">Qty (Qntl)</th>
                   <th class="num-col">Goods Value</th>
-                  <th class="num-col">2% Comm.</th>
+                  <th class="num-col">Net Comm.</th>
                   <th class="num-col">0.60% APMC</th>
                   <th class="num-col">Grand Total</th>
                   <th class="actions-col">Actions</th>
@@ -370,6 +378,184 @@
           <div id="ledger-empty-state" class="empty-state hidden">
             <p><strong>No bills found.</strong></p>
             <p class="empty-sub">Create a new Tax-Paid or Unpaid bill, or clear active filters.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: 2% COMMISSION TRACKER (MONTHLY & YEARLY FOR BOTH FIRMS) -->
+      <section id="panel-commission" class="tab-panel" aria-labelledby="tab-commission">
+        <!-- Commission KPI Cards -->
+        <div class="kpi-grid kpi-grid-4">
+          <div class="kpi-card kpi-indigo">
+            <span class="kpi-label" id="comm-kpi-net-label">Filtered Net Commission</span>
+            <strong class="kpi-value tabular" id="comm-kpi-net">₹0.00</strong>
+            <small class="kpi-sub tabular" id="comm-kpi-net-sub">2% Comm: ₹0.00 &minus; Less: ₹0.00</small>
+          </div>
+          <div class="kpi-card kpi-emerald">
+            <span class="kpi-label" id="comm-kpi-firm1-label">Firm 1 Net Commission</span>
+            <strong class="kpi-value tabular" id="comm-kpi-firm1-net">₹0.00</strong>
+            <small class="kpi-sub tabular" id="comm-kpi-firm1-sub">2%: ₹0.00 &minus; Less: ₹0.00</small>
+          </div>
+          <div class="kpi-card kpi-amber">
+            <span class="kpi-label" id="comm-kpi-firm2-label">Firm 2 Net Commission</span>
+            <strong class="kpi-value tabular" id="comm-kpi-firm2-net">₹0.00</strong>
+            <small class="kpi-sub tabular" id="comm-kpi-firm2-sub">2%: ₹0.00 &minus; Less: ₹0.00</small>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" id="comm-kpi-month-label">Monthly Commission Snapshot</span>
+            <strong class="kpi-value tabular" id="comm-kpi-month-net">₹0.00</strong>
+            <small class="kpi-sub tabular" id="comm-kpi-month-sub">No unpaid bills yet</small>
+          </div>
+        </div>
+
+        <!-- Filters & Controls -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>2% Unpaid Bill Commission &amp; Discount Register</h3>
+              <p class="card-subtitle">Net Commission = Gross 2.00% Commission (Unpaid Bills) &minus; Bill Less / Discount (&#8377; or % like 0.5% / 0.24%). Less is deducted from Commission only.</p>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-export-comm-csv">Export Commission CSV</button>
+            </div>
+          </div>
+
+          <div class="comm-filters-grid">
+            <div class="form-field">
+              <label for="comm-filter-year">Year</label>
+              <select id="comm-filter-year"></select>
+            </div>
+            <div class="form-field">
+              <label for="comm-filter-month">Month</label>
+              <select id="comm-filter-month">
+                <option value="all">All Months (Full Year)</option>
+                <option value="01">January</option>
+                <option value="02">February</option>
+                <option value="03">March</option>
+                <option value="04">April</option>
+                <option value="05">May</option>
+                <option value="06">June</option>
+                <option value="07">July</option>
+                <option value="08">August</option>
+                <option value="09">September</option>
+                <option value="10">October</option>
+                <option value="11">November</option>
+                <option value="12">December</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="comm-filter-firm">Firm Scope</label>
+              <select id="comm-filter-firm">
+                <option value="all">Both Firms Combined</option>
+                <option value="firm1">M/S. M.C. PATIL TRADERS</option>
+                <option value="firm2">M/S. PATIL &amp; COMPANY</option>
+              </select>
+            </div>
+            <div class="form-field comm-checkbox-field">
+              <label class="comm-check-label" for="comm-show-empty-months">
+                <input type="checkbox" id="comm-show-empty-months">
+                <span>Show 0-bill months</span>
+              </label>
+            </div>
+            <div class="form-field filter-clear-wrap">
+              <button type="button" class="btn btn-outline" id="btn-comm-reset-filters">Reset Filters</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Yearly Summary (Both Firms & Combined) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Yearly 2% Commission Summary (Both Firms &amp; Combined)</h3>
+              <p class="card-subtitle">Click any year row to filter Monthly &amp; Bill-Wise tables below to that year.</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table comm-table" id="comm-yearly-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th class="num-col">Unpaid Bills</th>
+                  <th class="num-col">Unpaid Goods Value</th>
+                  <th class="num-col" id="comm-yearly-f1-th">Firm 1 Net (2% &minus; Less)</th>
+                  <th class="num-col" id="comm-yearly-f2-th">Firm 2 Net (2% &minus; Less)</th>
+                  <th class="num-col">Gross 2% Comm.</th>
+                  <th class="num-col">Minus Less / Disc.</th>
+                  <th class="num-col">Net Commission Kept</th>
+                </tr>
+              </thead>
+              <tbody id="comm-yearly-tbody"></tbody>
+              <tfoot id="comm-yearly-tfoot"></tfoot>
+            </table>
+          </div>
+          <div id="comm-yearly-empty" class="empty-state hidden">
+            <p><strong>No Unpaid bills recorded yet.</strong></p>
+            <p class="empty-sub">Save an Unpaid Bill (Farmer Produce) to start tracking 2% Commission and Less deductions.</p>
+          </div>
+        </div>
+
+        <!-- Monthly Summary (Single Year or Selected Scope) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 id="comm-monthly-title">Monthly 2% Commission Breakdown</h3>
+              <p class="card-subtitle" id="comm-monthly-subtitle">Click any month row to inspect or filter individual unpaid bills below.</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table comm-table" id="comm-monthly-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th class="num-col">Unpaid Bills</th>
+                  <th class="num-col">Unpaid Goods Value</th>
+                  <th class="num-col" id="comm-monthly-f1-th">Firm 1 Net (2% &minus; Less)</th>
+                  <th class="num-col" id="comm-monthly-f2-th">Firm 2 Net (2% &minus; Less)</th>
+                  <th class="num-col">Gross 2% Comm.</th>
+                  <th class="num-col">Minus Less / Disc.</th>
+                  <th class="num-col">Net Commission Kept</th>
+                </tr>
+              </thead>
+              <tbody id="comm-monthly-tbody"></tbody>
+              <tfoot id="comm-monthly-tfoot"></tfoot>
+            </table>
+          </div>
+          <div id="comm-monthly-empty" class="empty-state hidden">
+            <p><strong>No Unpaid bills for the selected filter.</strong></p>
+            <p class="empty-sub">Try switching Year to "All Years" or Firm Scope to "Both Firms Combined".</p>
+          </div>
+        </div>
+
+        <!-- Unpaid Bill-Wise Commission & Less Breakdown -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 id="comm-bills-title">Unpaid Bill-Wise Commission &amp; Discount Statement</h3>
+              <p class="card-subtitle" id="comm-bills-subtitle">Each bill shows 2.00% Commission minus Less / Discount (&#8377; or %) = Net Commission Kept.</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table comm-table" id="comm-bills-table">
+              <thead>
+                <tr>
+                  <th>Bill No.</th>
+                  <th>Date</th>
+                  <th>Firm</th>
+                  <th>Buyer Trader</th>
+                  <th class="num-col">Goods Value</th>
+                  <th class="num-col">2% Comm.</th>
+                  <th class="num-col">Less / Disc.</th>
+                  <th class="num-col">Net Commission</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="comm-bills-tbody"></tbody>
+              <tfoot id="comm-bills-tfoot"></tfoot>
+            </table>
+          </div>
+          <div id="comm-bills-empty" class="empty-state hidden">
+            <p><strong>No matching Unpaid bills in this period.</strong></p>
           </div>
         </div>
       </section>

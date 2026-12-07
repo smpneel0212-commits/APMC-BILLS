@@ -78,6 +78,7 @@
   let gtcoStatusFilterTouched = false;
   let gtcoBridgeChannel = null;
   let suppressCloudMark = false;
+  let commFilterYearInitialized = false;
 
   /* ------------------------------------------------------------------------
      Utility & Formatting Helpers
@@ -399,9 +400,12 @@
 
     tabNewBill: document.getElementById('tab-new-bill'),
     tabLedger: document.getElementById('tab-ledger'),
+    tabCommission: document.getElementById('tab-commission'),
     panelNewBill: document.getElementById('panel-new-bill'),
     panelLedger: document.getElementById('panel-ledger'),
+    panelCommission: document.getElementById('panel-commission'),
     ledgerCountBadge: document.getElementById('ledger-count-badge'),
+    commissionCountBadge: document.getElementById('commission-count-badge'),
 
     editModeBanner: document.getElementById('edit-mode-banner'),
     editBannerLabel: document.getElementById('edit-banner-label'),
@@ -454,6 +458,8 @@
     lessComputedPreview: document.getElementById('less-computed-preview'),
     chargeLess: document.getElementById('charge-less'),
     calcGrandTotal: document.getElementById('calc-grand-total'),
+    unpaidNetCommRow: document.getElementById('unpaid-net-comm-row'),
+    calcNetCommission: document.getElementById('calc-net-commission'),
     calcAmountWords: document.getElementById('calc-amount-words'),
 
     modalGtcoStock: document.getElementById('modal-gtco-stock'),
@@ -484,7 +490,48 @@
     kpiUnpaidValue: document.getElementById('kpi-unpaid-value'),
     kpiUnpaidSub: document.getElementById('kpi-unpaid-sub'),
     kpiCommissionTotal: document.getElementById('kpi-commission-total'),
+    kpiCommissionSub: document.getElementById('kpi-commission-sub'),
     kpiApmcTaxTotal: document.getElementById('kpi-apmc-tax-total'),
+
+    commKpiNetLabel: document.getElementById('comm-kpi-net-label'),
+    commKpiNet: document.getElementById('comm-kpi-net'),
+    commKpiNetSub: document.getElementById('comm-kpi-net-sub'),
+    commKpiFirm1Label: document.getElementById('comm-kpi-firm1-label'),
+    commKpiFirm1Net: document.getElementById('comm-kpi-firm1-net'),
+    commKpiFirm1Sub: document.getElementById('comm-kpi-firm1-sub'),
+    commKpiFirm2Label: document.getElementById('comm-kpi-firm2-label'),
+    commKpiFirm2Net: document.getElementById('comm-kpi-firm2-net'),
+    commKpiFirm2Sub: document.getElementById('comm-kpi-firm2-sub'),
+    commKpiMonthLabel: document.getElementById('comm-kpi-month-label'),
+    commKpiMonthNet: document.getElementById('comm-kpi-month-net'),
+    commKpiMonthSub: document.getElementById('comm-kpi-month-sub'),
+
+    commFilterYear: document.getElementById('comm-filter-year'),
+    commFilterMonth: document.getElementById('comm-filter-month'),
+    commFilterFirm: document.getElementById('comm-filter-firm'),
+    commShowEmptyMonths: document.getElementById('comm-show-empty-months'),
+    btnCommResetFilters: document.getElementById('btn-comm-reset-filters'),
+    btnExportCommCsv: document.getElementById('btn-export-comm-csv'),
+
+    commYearlyF1Th: document.getElementById('comm-yearly-f1-th'),
+    commYearlyF2Th: document.getElementById('comm-yearly-f2-th'),
+    commYearlyTbody: document.getElementById('comm-yearly-tbody'),
+    commYearlyTfoot: document.getElementById('comm-yearly-tfoot'),
+    commYearlyEmpty: document.getElementById('comm-yearly-empty'),
+
+    commMonthlyTitle: document.getElementById('comm-monthly-title'),
+    commMonthlySubtitle: document.getElementById('comm-monthly-subtitle'),
+    commMonthlyF1Th: document.getElementById('comm-monthly-f1-th'),
+    commMonthlyF2Th: document.getElementById('comm-monthly-f2-th'),
+    commMonthlyTbody: document.getElementById('comm-monthly-tbody'),
+    commMonthlyTfoot: document.getElementById('comm-monthly-tfoot'),
+    commMonthlyEmpty: document.getElementById('comm-monthly-empty'),
+
+    commBillsTitle: document.getElementById('comm-bills-title'),
+    commBillsSubtitle: document.getElementById('comm-bills-subtitle'),
+    commBillsTbody: document.getElementById('comm-bills-tbody'),
+    commBillsTfoot: document.getElementById('comm-bills-tfoot'),
+    commBillsEmpty: document.getElementById('comm-bills-empty'),
 
     filterFirm: document.getElementById('filter-firm'),
     filterType: document.getElementById('filter-type'),
@@ -608,11 +655,21 @@
     ].filter(Boolean);
     els.bannerFirmMeta.textContent = metaParts.join(' · ');
 
-    // Keep Ledger Firm Filter options synced with edited firm names
-    const opt1 = els.filterFirm.querySelector('option[value="firm1"]');
-    const opt2 = els.filterFirm.querySelector('option[value="firm2"]');
-    if (opt1) opt1.textContent = f1.name;
-    if (opt2) opt2.textContent = f2.name;
+    // Keep Ledger & Commission Firm Filter options synced with edited firm names
+    [els.filterFirm, els.commFilterFirm].forEach((selectEl) => {
+      if (!selectEl) return;
+      const opt1 = selectEl.querySelector('option[value="firm1"]');
+      const opt2 = selectEl.querySelector('option[value="firm2"]');
+      if (opt1) opt1.textContent = f1.name;
+      if (opt2) opt2.textContent = f2.name;
+    });
+
+    if (els.commKpiFirm1Label) els.commKpiFirm1Label.textContent = `${f1.name} (Net)`;
+    if (els.commKpiFirm2Label) els.commKpiFirm2Label.textContent = `${f2.name} (Net)`;
+    if (els.commYearlyF1Th) els.commYearlyF1Th.textContent = `${f1.name} (Net)`;
+    if (els.commYearlyF2Th) els.commYearlyF2Th.textContent = `${f2.name} (Net)`;
+    if (els.commMonthlyF1Th) els.commMonthlyF1Th.textContent = `${f1.name} (Net)`;
+    if (els.commMonthlyF2Th) els.commMonthlyF2Th.textContent = `${f2.name} (Net)`;
 
     els.settingsTabFirm1.textContent = `Firm 1: ${f1.name}`;
     els.settingsTabFirm2.textContent = `Firm 2: ${f2.name}`;
@@ -636,6 +693,8 @@
     if (els.panelLedger.classList.contains('active')) {
       els.filterFirm.value = firmId;
       renderLedger();
+    } else if (els.panelCommission && els.panelCommission.classList.contains('active')) {
+      renderCommissionTracker();
     }
   }
 
@@ -651,13 +710,19 @@
      Tab Navigation
      ------------------------------------------------------------------------ */
   function switchTab(tabName) {
-    const isNew = tabName === 'new-bill';
-    els.tabNewBill.classList.toggle('active', isNew);
-    els.tabLedger.classList.toggle('active', !isNew);
-    els.panelNewBill.classList.toggle('active', isNew);
-    els.panelLedger.classList.toggle('active', !isNew);
-    if (!isNew) {
+    const activeTab = tabName === 'ledger' || tabName === 'commission' ? tabName : 'new-bill';
+    els.tabNewBill.classList.toggle('active', activeTab === 'new-bill');
+    els.tabLedger.classList.toggle('active', activeTab === 'ledger');
+    if (els.tabCommission) els.tabCommission.classList.toggle('active', activeTab === 'commission');
+
+    els.panelNewBill.classList.toggle('active', activeTab === 'new-bill');
+    els.panelLedger.classList.toggle('active', activeTab === 'ledger');
+    if (els.panelCommission) els.panelCommission.classList.toggle('active', activeTab === 'commission');
+
+    if (activeTab === 'ledger') {
       renderLedger();
+    } else if (activeTab === 'commission') {
+      renderCommissionTracker();
     }
   }
 
@@ -865,6 +930,16 @@
     els.calcPreLessTotal.textContent = formatINR(totals.preLessTotal);
     els.calcGrandTotal.textContent = formatINR(totals.grandTotal);
     els.calcAmountWords.textContent = totals.amountInWords;
+
+    const isUnpaid = draft.billType === 'unpaid';
+    if (els.unpaidNetCommRow && els.calcNetCommission) {
+      els.unpaidNetCommRow.classList.toggle('hidden', !isUnpaid);
+      if (isUnpaid) {
+        const netComm = round2(totals.commission - totals.less);
+        els.calcNetCommission.textContent = formatINR(netComm);
+        els.calcNetCommission.className = `calc-val tabular ${netComm < 0 ? 'comm-net-negative' : ''}`;
+      }
+    }
 
     renderItemsFooter();
   }
@@ -1232,6 +1307,51 @@
     }).join('; ');
   }
 
+  const MONTH_NAMES = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  function extractYearMonth(isoDate) {
+    const match = /^(\d{4})-(\d{2})/.exec(String(isoDate || '').trim());
+    if (!match) return { year: 'Unknown', month: '00', ym: 'Unknown' };
+    const y = match[1];
+    const mNum = parseInt(match[2], 10);
+    if (mNum < 1 || mNum > 12) return { year: y, month: '00', ym: `${y}-00` };
+    const m = String(mNum).padStart(2, '0');
+    return { year: y, month: m, ym: `${y}-${m}` };
+  }
+
+  function formatMonthLabel(year, month) {
+    const mIdx = parseInt(month, 10) - 1;
+    if (mIdx >= 0 && mIdx < 12) {
+      return year && year !== 'Unknown' ? `${MONTH_NAMES[mIdx]} ${year}` : MONTH_NAMES[mIdx];
+    }
+    return year && year !== 'Unknown' ? `${year} (No Month)` : 'Undated Bills';
+  }
+
+  function computeBillCommissionMetrics(bill) {
+    const t = bill.totals || computeBillTotals(bill);
+    const isUnpaid = bill.billType === 'unpaid';
+    const goodsValue = round2(t.subtotal);
+    const grossCommission = isUnpaid ? round2(t.commission) : 0;
+    const lessAmount = isUnpaid ? round2(t.less) : 0;
+    const netCommission = isUnpaid ? round2(grossCommission - lessAmount) : 0;
+    const lessPercent = isUnpaid && t.lessMode === 'percent' ? round2(t.lessPercent) : 0;
+    const apmcTax = isUnpaid ? round2(t.apmcTax) : 0;
+    return {
+      isUnpaid,
+      goodsValue,
+      grossCommission,
+      lessAmount,
+      netCommission,
+      lessMode: t.lessMode || 'amount',
+      lessPercent,
+      apmcTax,
+      grandTotal: round2(t.grandTotal)
+    };
+  }
+
   function renderLedger() {
     const filtered = getFilteredBills();
     els.ledgerCountBadge.textContent = String(state.bills.length);
@@ -1242,21 +1362,25 @@
     let taxPaidGoods = 0;
     let unpaidGrand = 0;
     let unpaidGoods = 0;
-    let commissionSum = 0;
+    let grossCommissionSum = 0;
+    let unpaidLessSum = 0;
+    let netCommissionSum = 0;
     let apmcTaxSum = 0;
 
     filtered.forEach((bill) => {
-      const t = bill.totals || computeBillTotals(bill);
-      if (bill.billType === 'unpaid') {
+      const m = computeBillCommissionMetrics(bill);
+      if (m.isUnpaid) {
         unpaidCount += 1;
-        unpaidGrand = round2(unpaidGrand + t.grandTotal);
-        unpaidGoods = round2(unpaidGoods + t.subtotal);
-        commissionSum = round2(commissionSum + t.commission);
-        apmcTaxSum = round2(apmcTaxSum + t.apmcTax);
+        unpaidGrand = round2(unpaidGrand + m.grandTotal);
+        unpaidGoods = round2(unpaidGoods + m.goodsValue);
+        grossCommissionSum = round2(grossCommissionSum + m.grossCommission);
+        unpaidLessSum = round2(unpaidLessSum + m.lessAmount);
+        netCommissionSum = round2(netCommissionSum + m.netCommission);
+        apmcTaxSum = round2(apmcTaxSum + m.apmcTax);
       } else {
         taxPaidCount += 1;
-        taxPaidGrand = round2(taxPaidGrand + t.grandTotal);
-        taxPaidGoods = round2(taxPaidGoods + t.subtotal);
+        taxPaidGrand = round2(taxPaidGrand + m.grandTotal);
+        taxPaidGoods = round2(taxPaidGoods + m.goodsValue);
       }
     });
 
@@ -1266,7 +1390,10 @@
     els.kpiTaxpaidSub.textContent = `Goods Value: ${formatINR(taxPaidGoods)}`;
     els.kpiUnpaidValue.textContent = formatINR(unpaidGrand);
     els.kpiUnpaidSub.textContent = `Goods Value: ${formatINR(unpaidGoods)}`;
-    els.kpiCommissionTotal.textContent = formatINR(commissionSum);
+    els.kpiCommissionTotal.textContent = formatINR(netCommissionSum);
+    if (els.kpiCommissionSub) {
+      els.kpiCommissionSub.textContent = `Gross 2%: ${formatINR(grossCommissionSum)} − Less: ${formatINR(unpaidLessSum)}`;
+    }
     els.kpiApmcTaxTotal.textContent = formatINR(apmcTaxSum);
 
     els.ledgerTbody.innerHTML = '';
@@ -1275,8 +1402,14 @@
     filtered.forEach((bill) => {
       const firm = state.firms[bill.firmId] || bill.firmSnapshot || DEFAULT_FIRMS.firm1;
       const t = bill.totals || computeBillTotals(bill);
-      const isUnpaid = bill.billType === 'unpaid';
+      const m = computeBillCommissionMetrics(bill);
+      const isUnpaid = m.isUnpaid;
       const summary = summarizeItemsForDisplay(bill);
+      const commCellHtml = isUnpaid
+        ? (m.lessAmount > 0
+          ? `<strong class="${m.netCommission < 0 ? 'comm-net-negative' : 'comm-net-positive'}">${formatINR(m.netCommission)}</strong><br><small>2%: ${formatINR(m.grossCommission)} − ${formatINR(m.lessAmount)}</small>`
+          : `<strong>${formatINR(m.netCommission)}</strong>`)
+        : '—';
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -1298,11 +1431,11 @@
         </td>
         <td>${escapeHTML(summary)}</td>
         <td class="num-col tabular">${formatQty(t.totalQty)}</td>
-        <td class="num-col tabular">${formatINR(t.subtotal)}</td>
-        <td class="num-col tabular">${isUnpaid ? formatINR(t.commission) : '—'}</td>
-        <td class="num-col tabular">${isUnpaid ? formatINR(t.apmcTax) : '—'}</td>
+        <td class="num-col tabular">${formatINR(m.goodsValue)}</td>
+        <td class="num-col tabular">${commCellHtml}</td>
+        <td class="num-col tabular">${isUnpaid ? formatINR(m.apmcTax) : '—'}</td>
         <td class="num-col tabular">
-          <strong>${formatINR(t.grandTotal)}</strong>
+          <strong>${formatINR(m.grandTotal)}</strong>
           ${t.less > 0 ? `<br><small>Disc: -${formatINR(t.less)}${t.lessMode === 'percent' && t.lessPercent > 0 ? ` (${t.lessPercent}%)` : ''}</small>` : ''}
         </td>
         <td class="actions-col">
@@ -1323,10 +1456,499 @@
     });
   }
 
+  /* ------------------------------------------------------------------------
+     2% Unpaid Commission Tracker (Monthly & Yearly for Both Firms)
+     ------------------------------------------------------------------------ */
+  function createFirmStatBucket() {
+    return { count: 0, goodsValue: 0, grossCommission: 0, lessAmount: 0, netCommission: 0 };
+  }
+
+  function createCombinedPeriodBucket(key, meta = {}) {
+    return {
+      key,
+      ...meta,
+      firm1: createFirmStatBucket(),
+      firm2: createFirmStatBucket()
+    };
+  }
+
+  function addBillToPeriodBucket(bucket, firmId, m) {
+    const target = firmId === 'firm2' ? bucket.firm2 : bucket.firm1;
+    target.count += 1;
+    target.goodsValue = round2(target.goodsValue + m.goodsValue);
+    target.grossCommission = round2(target.grossCommission + m.grossCommission);
+    target.lessAmount = round2(target.lessAmount + m.lessAmount);
+    target.netCommission = round2(target.netCommission + m.netCommission);
+  }
+
+  function mergePeriodBuckets(acc, bucket) {
+    ['firm1', 'firm2'].forEach((fid) => {
+      acc[fid].count += bucket[fid].count;
+      acc[fid].goodsValue = round2(acc[fid].goodsValue + bucket[fid].goodsValue);
+      acc[fid].grossCommission = round2(acc[fid].grossCommission + bucket[fid].grossCommission);
+      acc[fid].lessAmount = round2(acc[fid].lessAmount + bucket[fid].lessAmount);
+      acc[fid].netCommission = round2(acc[fid].netCommission + bucket[fid].netCommission);
+    });
+  }
+
+  function getScopedBucketStats(bucket, firmScope) {
+    if (firmScope === 'firm1') return { ...bucket.firm1 };
+    if (firmScope === 'firm2') return { ...bucket.firm2 };
+    return {
+      count: bucket.firm1.count + bucket.firm2.count,
+      goodsValue: round2(bucket.firm1.goodsValue + bucket.firm2.goodsValue),
+      grossCommission: round2(bucket.firm1.grossCommission + bucket.firm2.grossCommission),
+      lessAmount: round2(bucket.firm1.lessAmount + bucket.firm2.lessAmount),
+      netCommission: round2(bucket.firm1.netCommission + bucket.firm2.netCommission)
+    };
+  }
+
+  function formatFirmBucketCellHtml(stats, isDimmed) {
+    const cls = isDimmed ? ' style="opacity:0.45;"' : '';
+    const netCls = stats.netCommission < 0 ? 'comm-net-negative' : (stats.count > 0 ? 'comm-net-positive' : '');
+    return `
+      <td class="num-col tabular"${cls}>
+        <strong class="${netCls}">${formatINR(stats.netCommission)}</strong>
+        <span class="comm-sub-meta">2%: ${formatINR(stats.grossCommission)} &minus; ${formatINR(stats.lessAmount)} (${stats.count})</span>
+      </td>
+    `;
+  }
+
+  function getUnpaidCommissionRecords() {
+    return state.bills
+      .filter((bill) => bill && bill.billType === 'unpaid')
+      .map((bill) => {
+        const m = computeBillCommissionMetrics(bill);
+        const ym = extractYearMonth(bill.date);
+        return {
+          bill,
+          firmId: bill.firmId === 'firm2' ? 'firm2' : 'firm1',
+          year: ym.year,
+          month: ym.month,
+          ym: ym.ym,
+          metrics: m
+        };
+      });
+  }
+
+  function populateCommissionYearOptions(records) {
+    if (!els.commFilterYear) return;
+    const prevValue = els.commFilterYear.value;
+    const currentYear = getTodayISO().slice(0, 4);
+    const yearSet = new Set([currentYear]);
+    records.forEach((r) => yearSet.add(r.year));
+
+    const sortedYears = Array.from(yearSet).sort((a, b) => {
+      if (a === 'Unknown') return 1;
+      if (b === 'Unknown') return -1;
+      return b.localeCompare(a);
+    });
+
+    els.commFilterYear.innerHTML =
+      '<option value="all">All Years</option>' +
+      sortedYears.map((y) => `<option value="${escapeHTML(y)}">${escapeHTML(y)}</option>`).join('');
+
+    if (!commFilterYearInitialized) {
+      commFilterYearInitialized = true;
+      const latestRecordYear = sortedYears.find((y) => y !== 'Unknown' && records.some((r) => r.year === y));
+      els.commFilterYear.value = latestRecordYear || currentYear;
+    } else if (prevValue === 'all' || sortedYears.includes(prevValue)) {
+      els.commFilterYear.value = prevValue;
+    } else {
+      els.commFilterYear.value = 'all';
+    }
+  }
+
+  function buildCommissionReportData() {
+    const records = getUnpaidCommissionRecords();
+    populateCommissionYearOptions(records);
+
+    const yearFilter = els.commFilterYear ? els.commFilterYear.value : 'all';
+    const monthFilter = els.commFilterMonth ? els.commFilterMonth.value : 'all';
+    const firmScope = els.commFilterFirm ? els.commFilterFirm.value : 'all';
+    const showEmptyMonths = Boolean(els.commShowEmptyMonths && els.commShowEmptyMonths.checked);
+
+    // 1. Yearly summary buckets across all years
+    const yearlyMap = new Map();
+    records.forEach((rec) => {
+      if (!yearlyMap.has(rec.year)) {
+        yearlyMap.set(rec.year, createCombinedPeriodBucket(rec.year, { year: rec.year }));
+      }
+      addBillToPeriodBucket(yearlyMap.get(rec.year), rec.firmId, rec.metrics);
+    });
+
+    const yearlyBuckets = Array.from(yearlyMap.values()).sort((a, b) => {
+      if (a.year === 'Unknown') return 1;
+      if (b.year === 'Unknown') return -1;
+      return b.year.localeCompare(a.year);
+    });
+
+    // 2. Monthly summary buckets (filtered by Year, keeping both firms inside each bucket)
+    const monthlyMap = new Map();
+    if (yearFilter !== 'all' && yearFilter !== 'Unknown' && showEmptyMonths) {
+      for (let m = 1; m <= 12; m += 1) {
+        const mStr = String(m).padStart(2, '0');
+        const ymKey = `${yearFilter}-${mStr}`;
+        monthlyMap.set(ymKey, createCombinedPeriodBucket(ymKey, { year: yearFilter, month: mStr }));
+      }
+    }
+
+    records.forEach((rec) => {
+      if (yearFilter !== 'all' && rec.year !== yearFilter) return;
+      if (!monthlyMap.has(rec.ym)) {
+        monthlyMap.set(rec.ym, createCombinedPeriodBucket(rec.ym, { year: rec.year, month: rec.month }));
+      }
+      addBillToPeriodBucket(monthlyMap.get(rec.ym), rec.firmId, rec.metrics);
+    });
+
+    const monthlyBuckets = Array.from(monthlyMap.values()).sort((a, b) => {
+      if (yearFilter !== 'all') {
+        return a.month.localeCompare(b.month);
+      }
+      if (a.key === 'Unknown') return 1;
+      if (b.key === 'Unknown') return -1;
+      return b.key.localeCompare(a.key);
+    });
+
+    // 3. Period & bill-wise filtered records (Year + Month)
+    const periodRecords = records.filter((rec) => {
+      if (yearFilter !== 'all' && rec.year !== yearFilter) return false;
+      if (monthFilter !== 'all' && rec.month !== monthFilter) return false;
+      return true;
+    });
+
+    const firmScopedBills = periodRecords
+      .filter((rec) => firmScope === 'all' || rec.firmId === firmScope)
+      .sort((a, b) => {
+        const dCmp = String(b.bill.date || '').localeCompare(String(a.bill.date || ''));
+        if (dCmp !== 0) return dCmp;
+        return parseNum(b.bill.billNo) - parseNum(a.bill.billNo);
+      });
+
+    return {
+      records,
+      yearFilter,
+      monthFilter,
+      firmScope,
+      yearlyBuckets,
+      monthlyBuckets,
+      periodRecords,
+      firmScopedBills
+    };
+  }
+
+  function renderCommissionTracker() {
+    if (!els.panelCommission) return;
+
+    const report = buildCommissionReportData();
+    const {
+      records,
+      yearFilter,
+      monthFilter,
+      firmScope,
+      yearlyBuckets,
+      monthlyBuckets,
+      periodRecords,
+      firmScopedBills
+    } = report;
+
+    if (els.commissionCountBadge) {
+      els.commissionCountBadge.textContent = String(records.length);
+    }
+
+    const f1Name = (state.firms.firm1 && state.firms.firm1.name) || DEFAULT_FIRMS.firm1.name;
+    const f2Name = (state.firms.firm2 && state.firms.firm2.name) || DEFAULT_FIRMS.firm2.name;
+
+    // Update KPI cards from selected Year + Month scope
+    const periodBucket = createCombinedPeriodBucket('period');
+    periodRecords.forEach((rec) => addBillToPeriodBucket(periodBucket, rec.firmId, rec.metrics));
+    const scopedTotal = getScopedBucketStats(periodBucket, firmScope);
+
+    const periodDesc = [
+      yearFilter === 'all' ? 'All Years' : `Year ${yearFilter}`,
+      monthFilter === 'all' ? 'Full Year' : MONTH_NAMES[parseInt(monthFilter, 10) - 1],
+      firmScope === 'firm1' ? f1Name : (firmScope === 'firm2' ? f2Name : 'Both Firms')
+    ].join(' · ');
+
+    els.commKpiNetLabel.textContent = `Net Commission (${yearFilter === 'all' ? 'All Time' : (monthFilter === 'all' ? yearFilter : `${MONTH_NAMES[parseInt(monthFilter, 10) - 1]} ${yearFilter}`)})`;
+    els.commKpiNet.textContent = formatINR(scopedTotal.netCommission);
+    els.commKpiNet.className = `kpi-value tabular ${scopedTotal.netCommission < 0 ? 'comm-net-negative' : ''}`;
+    els.commKpiNetSub.textContent = `2%: ${formatINR(scopedTotal.grossCommission)} − Less: ${formatINR(scopedTotal.lessAmount)} · ${scopedTotal.count} bill(s)`;
+
+    els.commKpiFirm1Label.textContent = `${f1Name} (Net)`;
+    els.commKpiFirm1Net.textContent = formatINR(periodBucket.firm1.netCommission);
+    els.commKpiFirm1Sub.textContent = `2%: ${formatINR(periodBucket.firm1.grossCommission)} − Less: ${formatINR(periodBucket.firm1.lessAmount)} (${periodBucket.firm1.count})`;
+
+    els.commKpiFirm2Label.textContent = `${f2Name} (Net)`;
+    els.commKpiFirm2Net.textContent = formatINR(periodBucket.firm2.netCommission);
+    els.commKpiFirm2Sub.textContent = `2%: ${formatINR(periodBucket.firm2.grossCommission)} − Less: ${formatINR(periodBucket.firm2.lessAmount)} (${periodBucket.firm2.count})`;
+
+    // 4th KPI: Active/Selected Month snapshot (current month or latest active month when Month='all')
+    let snapYm = '';
+    if (monthFilter !== 'all') {
+      snapYm = yearFilter !== 'all' ? `${yearFilter}-${monthFilter}` : '';
+    }
+    if (monthFilter !== 'all' && yearFilter === 'all') {
+      const monthRecs = periodRecords.slice().sort((a, b) => b.ym.localeCompare(a.ym));
+      snapYm = monthRecs[0] ? monthRecs[0].ym : '';
+    } else if (monthFilter === 'all') {
+      const curYm = getTodayISO().slice(0, 7);
+      const hasCurrent = records.some((r) => r.ym === curYm && (yearFilter === 'all' || r.year === yearFilter));
+      if (hasCurrent) {
+        snapYm = curYm;
+      } else {
+        const sortedActive = records
+          .filter((r) => yearFilter === 'all' || r.year === yearFilter)
+          .map((r) => r.ym)
+          .sort((a, b) => b.localeCompare(a));
+        snapYm = sortedActive[0] || curYm;
+      }
+    }
+    const snapBucket = createCombinedPeriodBucket(snapYm);
+    records.forEach((rec) => {
+      if (snapYm ? rec.ym === snapYm : (monthFilter === 'all' || rec.month === monthFilter)) {
+        addBillToPeriodBucket(snapBucket, rec.firmId, rec.metrics);
+      }
+    });
+    const snapScoped = getScopedBucketStats(snapBucket, firmScope);
+    const snapParts = snapYm.split('-');
+    const snapTitle = snapParts.length === 2 ? formatMonthLabel(snapParts[0], snapParts[1]) : 'Selected Month';
+    els.commKpiMonthLabel.textContent = `Monthly: ${snapTitle}`;
+    els.commKpiMonthNet.textContent = formatINR(snapScoped.netCommission);
+    els.commKpiMonthSub.textContent = `F1: ${formatINR(snapBucket.firm1.netCommission)} · F2: ${formatINR(snapBucket.firm2.netCommission)} (Less ${formatINR(snapScoped.lessAmount)})`;
+
+    // Render Yearly Summary Table
+    els.commYearlyTbody.innerHTML = '';
+    els.commYearlyTfoot.innerHTML = '';
+    els.commYearlyEmpty.classList.toggle('hidden', yearlyBuckets.length > 0);
+    if (yearlyBuckets.length > 0) {
+      const grandYearAcc = createCombinedPeriodBucket('all-years');
+      yearlyBuckets.forEach((bucket) => {
+        mergePeriodBuckets(grandYearAcc, bucket);
+        const scoped = getScopedBucketStats(bucket, firmScope);
+        const tr = document.createElement('tr');
+        tr.className = `comm-row-clickable ${yearFilter === bucket.year ? 'comm-row-active' : ''}`;
+        tr.dataset.year = bucket.year;
+        const netCls = scoped.netCommission < 0 ? 'comm-net-negative' : 'comm-net-positive';
+        tr.innerHTML = `
+          <td><strong>${escapeHTML(bucket.year)}</strong></td>
+          <td class="num-col tabular">${scoped.count}</td>
+          <td class="num-col tabular">${formatINR(scoped.goodsValue)}</td>
+          ${formatFirmBucketCellHtml(bucket.firm1, firmScope === 'firm2')}
+          ${formatFirmBucketCellHtml(bucket.firm2, firmScope === 'firm1')}
+          <td class="num-col tabular">${formatINR(scoped.grossCommission)}</td>
+          <td class="num-col tabular comm-less-val">-${formatINR(scoped.lessAmount)}</td>
+          <td class="num-col tabular"><span class="${netCls}">${formatINR(scoped.netCommission)}</span></td>
+        `;
+        els.commYearlyTbody.appendChild(tr);
+      });
+
+      const grandScoped = getScopedBucketStats(grandYearAcc, firmScope);
+      els.commYearlyTfoot.innerHTML = `
+        <tr>
+          <td>Total (All Years)</td>
+          <td class="num-col tabular">${grandScoped.count}</td>
+          <td class="num-col tabular">${formatINR(grandScoped.goodsValue)}</td>
+          ${formatFirmBucketCellHtml(grandYearAcc.firm1, firmScope === 'firm2')}
+          ${formatFirmBucketCellHtml(grandYearAcc.firm2, firmScope === 'firm1')}
+          <td class="num-col tabular">${formatINR(grandScoped.grossCommission)}</td>
+          <td class="num-col tabular comm-less-val">-${formatINR(grandScoped.lessAmount)}</td>
+          <td class="num-col tabular"><span class="${grandScoped.netCommission < 0 ? 'comm-net-negative' : 'comm-net-positive'}">${formatINR(grandScoped.netCommission)}</span></td>
+        </tr>
+      `;
+    }
+
+    // Render Monthly Summary Table
+    els.commMonthlyTitle.textContent = yearFilter === 'all'
+      ? 'Monthly 2% Commission Breakdown (All Years)'
+      : `Monthly 2% Commission Breakdown (${yearFilter})`;
+    els.commMonthlySubtitle.textContent = `Showing ${periodDesc} · Click any month row to filter bills below.`;
+
+    els.commMonthlyTbody.innerHTML = '';
+    els.commMonthlyTfoot.innerHTML = '';
+    els.commMonthlyEmpty.classList.toggle('hidden', monthlyBuckets.length > 0);
+    if (monthlyBuckets.length > 0) {
+      const monthTotalAcc = createCombinedPeriodBucket('monthly-total');
+      monthlyBuckets.forEach((bucket) => {
+        mergePeriodBuckets(monthTotalAcc, bucket);
+        const scoped = getScopedBucketStats(bucket, firmScope);
+        const isSelectedMonth = monthFilter === bucket.month && (yearFilter === 'all' || yearFilter === bucket.year);
+        const isEmptyRow = scoped.count === 0;
+        const netCls = scoped.netCommission < 0 ? 'comm-net-negative' : (scoped.count > 0 ? 'comm-net-positive' : '');
+        const tr = document.createElement('tr');
+        tr.className = `comm-row-clickable ${isSelectedMonth ? 'comm-row-active' : ''} ${isEmptyRow ? 'comm-row-empty' : ''}`;
+        tr.dataset.year = bucket.year;
+        tr.dataset.month = bucket.month;
+        tr.innerHTML = `
+          <td><span class="comm-month-badge">${escapeHTML(formatMonthLabel(bucket.year, bucket.month))}</span></td>
+          <td class="num-col tabular">${scoped.count}</td>
+          <td class="num-col tabular">${formatINR(scoped.goodsValue)}</td>
+          ${formatFirmBucketCellHtml(bucket.firm1, firmScope === 'firm2')}
+          ${formatFirmBucketCellHtml(bucket.firm2, firmScope === 'firm1')}
+          <td class="num-col tabular">${formatINR(scoped.grossCommission)}</td>
+          <td class="num-col tabular comm-less-val">${scoped.lessAmount > 0 ? `-${formatINR(scoped.lessAmount)}` : formatINR(0)}</td>
+          <td class="num-col tabular"><span class="${netCls}">${formatINR(scoped.netCommission)}</span></td>
+        `;
+        els.commMonthlyTbody.appendChild(tr);
+      });
+
+      const mTotScoped = getScopedBucketStats(monthTotalAcc, firmScope);
+      els.commMonthlyTfoot.innerHTML = `
+        <tr>
+          <td>${yearFilter === 'all' ? 'All Months Total' : `${escapeHTML(yearFilter)} Annual Total`}</td>
+          <td class="num-col tabular">${mTotScoped.count}</td>
+          <td class="num-col tabular">${formatINR(mTotScoped.goodsValue)}</td>
+          ${formatFirmBucketCellHtml(monthTotalAcc.firm1, firmScope === 'firm2')}
+          ${formatFirmBucketCellHtml(monthTotalAcc.firm2, firmScope === 'firm1')}
+          <td class="num-col tabular">${formatINR(mTotScoped.grossCommission)}</td>
+          <td class="num-col tabular comm-less-val">-${formatINR(mTotScoped.lessAmount)}</td>
+          <td class="num-col tabular"><span class="${mTotScoped.netCommission < 0 ? 'comm-net-negative' : 'comm-net-positive'}">${formatINR(mTotScoped.netCommission)}</span></td>
+        </tr>
+      `;
+    }
+
+    // Render Bill-Wise Commission & Less Statement
+    els.commBillsTitle.textContent = `Unpaid Bill-Wise Commission Statement (${firmScopedBills.length})`;
+    els.commBillsSubtitle.textContent = `Filter: ${periodDesc} · Less / Discount deducted from 2% Commission only.`;
+
+    els.commBillsTbody.innerHTML = '';
+    els.commBillsTfoot.innerHTML = '';
+    els.commBillsEmpty.classList.toggle('hidden', firmScopedBills.length > 0);
+    if (firmScopedBills.length > 0) {
+      let sumGoods = 0;
+      let sumGross = 0;
+      let sumLess = 0;
+      let sumNet = 0;
+
+      firmScopedBills.forEach(({ bill, firmId, metrics }) => {
+        const firm = resolveFirmForBill(bill);
+        sumGoods = round2(sumGoods + metrics.goodsValue);
+        sumGross = round2(sumGross + metrics.grossCommission);
+        sumLess = round2(sumLess + metrics.lessAmount);
+        sumNet = round2(sumNet + metrics.netCommission);
+
+        const discBadge = metrics.lessMode === 'percent' && metrics.lessPercent > 0
+          ? `<br><span class="comm-disc-pill">${metrics.lessPercent}% Less</span>`
+          : '';
+        const lessCell = metrics.lessAmount > 0
+          ? `<span class="comm-less-val">-${formatINR(metrics.lessAmount)}</span>${discBadge}`
+          : '—';
+        const netCls = metrics.netCommission < 0 ? 'comm-net-negative' : 'comm-net-positive';
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="tabular"><strong>#${escapeHTML(bill.billNo)}</strong></td>
+          <td class="tabular">${escapeHTML(formatDateDDMMYYYY(bill.date))}</td>
+          <td>
+            <span class="firm-mini-pill ${firmId === 'firm2' ? 'firm-mini-2' : 'firm-mini-1'}">
+              ${escapeHTML(firm.name)}
+            </span>
+          </td>
+          <td>
+            <strong>${escapeHTML(bill.buyerName || '—')}</strong>
+            ${bill.buyerPlace ? `<br><small>${escapeHTML(bill.buyerPlace)}</small>` : ''}
+          </td>
+          <td class="num-col tabular">${formatINR(metrics.goodsValue)}</td>
+          <td class="num-col tabular">${formatINR(metrics.grossCommission)}</td>
+          <td class="num-col tabular">${lessCell}</td>
+          <td class="num-col tabular"><span class="${netCls}">${formatINR(metrics.netCommission)}</span></td>
+          <td class="actions-col">
+            <div class="row-actions">
+              <button type="button" class="btn btn-sm btn-secondary btn-comm-view-bill" data-bill-id="${escapeHTML(bill.id)}">View</button>
+              <button type="button" class="btn btn-sm btn-outline btn-comm-edit-bill" data-bill-id="${escapeHTML(bill.id)}">Edit</button>
+            </div>
+          </td>
+        `;
+        els.commBillsTbody.appendChild(tr);
+      });
+
+      els.commBillsTfoot.innerHTML = `
+        <tr>
+          <td colspan="4">Filtered Bills Total (${firmScopedBills.length})</td>
+          <td class="num-col tabular">${formatINR(sumGoods)}</td>
+          <td class="num-col tabular">${formatINR(sumGross)}</td>
+          <td class="num-col tabular comm-less-val">-${formatINR(sumLess)}</td>
+          <td class="num-col tabular"><span class="${sumNet < 0 ? 'comm-net-negative' : 'comm-net-positive'}">${formatINR(sumNet)}</span></td>
+          <td></td>
+        </tr>
+      `;
+    }
+  }
+
+  function exportCommissionCsv() {
+    const report = buildCommissionReportData();
+    if (report.records.length === 0) {
+      showToast('No Unpaid bills available to export Commission statement.', true);
+      return;
+    }
+
+    const f1Name = (state.firms.firm1 && state.firms.firm1.name) || DEFAULT_FIRMS.firm1.name;
+    const f2Name = (state.firms.firm2 && state.firms.firm2.name) || DEFAULT_FIRMS.firm2.name;
+    const lines = [];
+
+    lines.push(['APMC 2% COMMISSION TRACKER STATEMENT', `Scope: ${report.yearFilter} / Month: ${report.monthFilter} / Firm: ${report.firmScope}`].map(csvCell).join(','));
+    lines.push('');
+
+    lines.push([
+      'YEARLY SUMMARY', 'Unpaid Bills', 'Goods Value',
+      `${f1Name} Net`, `${f1Name} 2%`, `${f1Name} Less`,
+      `${f2Name} Net`, `${f2Name} 2%`, `${f2Name} Less`,
+      'Combined Gross 2%', 'Combined Less', 'Combined Net Commission'
+    ].map(csvCell).join(','));
+    report.yearlyBuckets.forEach((b) => {
+      const s = getScopedBucketStats(b, report.firmScope);
+      lines.push([
+        b.year, s.count, s.goodsValue.toFixed(2),
+        b.firm1.netCommission.toFixed(2), b.firm1.grossCommission.toFixed(2), b.firm1.lessAmount.toFixed(2),
+        b.firm2.netCommission.toFixed(2), b.firm2.grossCommission.toFixed(2), b.firm2.lessAmount.toFixed(2),
+        s.grossCommission.toFixed(2), s.lessAmount.toFixed(2), s.netCommission.toFixed(2)
+      ].map(csvCell).join(','));
+    });
+
+    lines.push('');
+    lines.push([
+      'MONTHLY SUMMARY', 'Unpaid Bills', 'Goods Value',
+      `${f1Name} Net`, `${f1Name} 2%`, `${f1Name} Less`,
+      `${f2Name} Net`, `${f2Name} 2%`, `${f2Name} Less`,
+      'Scoped Gross 2%', 'Scoped Less', 'Scoped Net Commission'
+    ].map(csvCell).join(','));
+    report.monthlyBuckets.forEach((b) => {
+      const s = getScopedBucketStats(b, report.firmScope);
+      lines.push([
+        formatMonthLabel(b.year, b.month), s.count, s.goodsValue.toFixed(2),
+        b.firm1.netCommission.toFixed(2), b.firm1.grossCommission.toFixed(2), b.firm1.lessAmount.toFixed(2),
+        b.firm2.netCommission.toFixed(2), b.firm2.grossCommission.toFixed(2), b.firm2.lessAmount.toFixed(2),
+        s.grossCommission.toFixed(2), s.lessAmount.toFixed(2), s.netCommission.toFixed(2)
+      ].map(csvCell).join(','));
+    });
+
+    lines.push('');
+    lines.push(['BILL-WISE BREAKDOWN', 'Date', 'Firm', 'Buyer', 'Goods Value', '2% Commission', 'Less / Discount', 'Less %', 'Net Commission'].map(csvCell).join(','));
+    report.firmScopedBills.forEach(({ bill, metrics }) => {
+      const firm = resolveFirmForBill(bill);
+      lines.push([
+        `#${bill.billNo}`,
+        formatDateDDMMYYYY(bill.date),
+        firm.name,
+        bill.buyerName || '',
+        metrics.goodsValue.toFixed(2),
+        metrics.grossCommission.toFixed(2),
+        metrics.lessAmount.toFixed(2),
+        metrics.lessMode === 'percent' && metrics.lessPercent > 0 ? `${metrics.lessPercent}%` : '',
+        metrics.netCommission.toFixed(2)
+      ].map(csvCell).join(','));
+    });
+
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    downloadFile(csvContent, `apmc-commission-tracker-${getTodayISO()}.csv`, 'text/csv;charset=utf-8;');
+    showToast(`Exported Commission statement (${report.firmScopedBills.length} bill(s)).`);
+  }
+
   function refreshAllDerivedViews() {
     refreshDatalists();
     renderFirmUI();
     renderLedger();
+    renderCommissionTracker();
     updateGtcoStockCountBadge();
   }
 
@@ -1655,6 +2277,7 @@
       'Total Qntl',
       'Value of Goods',
       '2% Commission',
+      'Net Commission (After Less)',
       '0.60% APMC Tax',
       'Less / Discount',
       'Grand Total'
@@ -1663,7 +2286,8 @@
     const rows = filtered.map((bill) => {
       const firm = resolveFirmForBill(bill);
       const t = bill.totals || computeBillTotals(bill);
-      const isUnpaid = bill.billType === 'unpaid';
+      const m = computeBillCommissionMetrics(bill);
+      const isUnpaid = m.isUnpaid;
       const discText = t.lessMode === 'percent' && t.lessPercent > 0
         ? `${t.less.toFixed(2)} (${t.lessPercent}%)`
         : t.less.toFixed(2);
@@ -1676,11 +2300,12 @@
         summarizeItemsForDisplay(bill),
         formatBags(t.totalBags),
         formatQty(t.totalQty),
-        t.subtotal.toFixed(2),
-        t.commission.toFixed(2),
-        t.apmcTax.toFixed(2),
+        m.goodsValue.toFixed(2),
+        m.grossCommission.toFixed(2),
+        m.netCommission.toFixed(2),
+        m.apmcTax.toFixed(2),
         discText,
-        t.grandTotal.toFixed(2)
+        m.grandTotal.toFixed(2)
       ].map(csvCell).join(',');
     });
 
@@ -2701,6 +3326,9 @@
     // Tabs
     els.tabNewBill.addEventListener('click', () => switchTab('new-bill'));
     els.tabLedger.addEventListener('click', () => switchTab('ledger'));
+    if (els.tabCommission) {
+      els.tabCommission.addEventListener('click', () => switchTab('commission'));
+    }
 
     // Bill Type Toggle
     els.btnTypeTaxPaid.addEventListener('click', () => setBillType('tax_paid'));
@@ -2908,6 +3536,73 @@
       const file = event.target.files && event.target.files[0];
       if (file) handleRestoreJsonFile(file);
     });
+
+    // 2% Commission Tracker Filters, Drill-Down & Export
+    if (els.commFilterYear) {
+      els.commFilterYear.addEventListener('change', renderCommissionTracker);
+    }
+    if (els.commFilterMonth) {
+      els.commFilterMonth.addEventListener('change', renderCommissionTracker);
+    }
+    if (els.commFilterFirm) {
+      els.commFilterFirm.addEventListener('change', renderCommissionTracker);
+    }
+    if (els.commShowEmptyMonths) {
+      els.commShowEmptyMonths.addEventListener('change', renderCommissionTracker);
+    }
+    if (els.btnCommResetFilters) {
+      els.btnCommResetFilters.addEventListener('click', () => {
+        commFilterYearInitialized = false;
+        if (els.commFilterMonth) els.commFilterMonth.value = 'all';
+        if (els.commFilterFirm) els.commFilterFirm.value = 'all';
+        if (els.commShowEmptyMonths) els.commShowEmptyMonths.checked = false;
+        renderCommissionTracker();
+      });
+    }
+    if (els.btnExportCommCsv) {
+      els.btnExportCommCsv.addEventListener('click', exportCommissionCsv);
+    }
+    if (els.commYearlyTbody) {
+      els.commYearlyTbody.addEventListener('click', (event) => {
+        const row = event.target.closest('tr[data-year]');
+        if (!row) return;
+        els.commFilterYear.value = row.dataset.year;
+        els.commFilterMonth.value = 'all';
+        renderCommissionTracker();
+      });
+    }
+    if (els.commMonthlyTbody) {
+      els.commMonthlyTbody.addEventListener('click', (event) => {
+        const row = event.target.closest('tr[data-month]');
+        if (!row) return;
+        const rowYear = row.dataset.year;
+        const rowMonth = row.dataset.month;
+        if (rowMonth === '00') return;
+        const alreadySelected = els.commFilterMonth.value === rowMonth &&
+          (els.commFilterYear.value === 'all' || els.commFilterYear.value === rowYear);
+        if (alreadySelected) {
+          els.commFilterMonth.value = 'all';
+        } else {
+          if (rowYear && rowYear !== 'Unknown') els.commFilterYear.value = rowYear;
+          els.commFilterMonth.value = rowMonth;
+        }
+        renderCommissionTracker();
+      });
+    }
+    if (els.commBillsTbody) {
+      els.commBillsTbody.addEventListener('click', (event) => {
+        const viewBtn = event.target.closest('.btn-comm-view-bill');
+        if (viewBtn) {
+          const bill = state.bills.find((b) => b.id === viewBtn.dataset.billId);
+          if (bill) openPrintModalForBill(bill, false);
+          return;
+        }
+        const editBtn = event.target.closest('.btn-comm-edit-bill');
+        if (editBtn) {
+          loadBillIntoForm(editBtn.dataset.billId);
+        }
+      });
+    }
 
     // Firm Settings Modal
     els.btnOpenFirmSettings.addEventListener('click', () => {

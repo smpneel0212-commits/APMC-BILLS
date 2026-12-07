@@ -1096,6 +1096,26 @@ input.readonly-num {
   color: var(--active-firm-color);
 }
 
+.calc-comm-net {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  margin-top: 4px;
+}
+
+.calc-comm-net .calc-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e40af;
+}
+
+.calc-comm-net .calc-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
 /* Words & Actions Bar */
 .words-action-card {
   display: flex;
@@ -1141,6 +1161,10 @@ input.readonly-num {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.kpi-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .kpi-card {
@@ -1258,6 +1282,101 @@ input.readonly-num {
 
 .empty-sub {
   font-size: 12.5px;
+  color: var(--text-soft);
+}
+
+/* ==========================================================================
+   2% Commission Tracker (Monthly & Yearly for Both Firms)
+   ========================================================================== */
+
+.comm-filters-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr 1.6fr auto auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.comm-checkbox-field {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+}
+
+.comm-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+
+.comm-check-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--active-firm-color);
+  cursor: pointer;
+}
+
+.comm-table {
+  min-width: 880px;
+}
+
+.comm-row-clickable {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.comm-row-clickable:hover {
+  background: #f0fdf4;
+}
+
+.comm-row-active {
+  background: #eff6ff !important;
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+
+.comm-sub-meta {
+  display: block;
+  font-size: 11px;
+  color: var(--text-soft);
+  margin-top: 2px;
+}
+
+.comm-net-positive {
+  color: #047857;
+  font-weight: 800;
+}
+
+.comm-net-negative {
+  color: #dc2626;
+  font-weight: 800;
+}
+
+.comm-less-val {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.comm-disc-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.comm-month-badge {
+  display: inline-block;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.comm-row-empty td {
   color: var(--text-soft);
 }
 
@@ -1866,11 +1985,13 @@ input.readonly-num {
    ========================================================================== */
 
 @media (max-width: 1120px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .kpi-grid,
+  .kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .filters-grid {
+  .filters-grid,
+  .comm-filters-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -1968,7 +2089,9 @@ input.readonly-num {
   .gtco-filters-bar,
   .bill-type-toggle,
   .kpi-grid,
+  .kpi-grid-4,
   .filters-grid,
+  .comm-filters-grid,
   .inv-party-transport-grid,
   .inv-party-single,
   .inv-bottom-split,

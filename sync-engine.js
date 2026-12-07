@@ -14,14 +14,17 @@
   const CFG_KEY = 'gtco_cloud_sync_cfg_v1';
   const META_KEY = 'gtco_sync_meta_v1';
 
+  const LIVE_FIREBASE_URL = 'https://gtco-patil-sync-default-rtdb.asia-southeast1.firebasedatabase.app';
+  const IS_LOCAL_HOST = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|file:)$/i.test(window.location.hostname || window.location.protocol || '');
+
   const DEFAULT_CFG = {
     provider: 'firebase',
-    endpoint: '',
+    endpoint: LIVE_FIREBASE_URL,
     apiKey: '',
     roomId: 'gtco-patil-main',
     deviceName: '',
     autoSync: true,
-    enabled: false
+    enabled: !IS_LOCAL_HOST
   };
 
   let syncTimer = null;
@@ -44,8 +47,14 @@
   }
 
   function readCfg() {
-    const parsed = safeParse(localStorage.getItem(CFG_KEY), {});
+    const parsed = safeParse(localStorage.getItem(CFG_KEY), null);
     const cfg = { ...DEFAULT_CFG, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    if (!cfg.endpoint) {
+      cfg.endpoint = LIVE_FIREBASE_URL;
+      if (!IS_LOCAL_HOST && parsed && parsed.enabled === false && !parsed.endpoint) {
+        cfg.enabled = true;
+      }
+    }
     if (!cfg.deviceName) {
       const isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
       cfg.deviceName = isMob ? 'Mobile Phone' : 'Shop PC';
@@ -388,7 +397,7 @@
       return { action: 'pulled', updatedBy: remote.updatedBy || 'Cloud' };
     }
 
-    if (localHasData && localUpdatedAt > remoteUpdatedAt) {
+    if (localHasData && (!remotePayload || localUpdatedAt > remoteUpdatedAt)) {
       const stamp = localUpdatedAt || Date.now();
       await cloudPutNode(cfg, node, {
         updatedAt: stamp,

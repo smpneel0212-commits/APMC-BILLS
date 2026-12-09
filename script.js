@@ -1,5 +1,5 @@
 /* ==========================================================================
-   APMC Billing Portal — Sedam, Karnataka
+   APMC Billing Portal
    Pure Client-Side Logic: Dual-Firm State, Billing Formulas, Indian Words,
    localStorage Persistence, Search/Filters, A4 Invoice, CSV/JSON Export
    ========================================================================== */
@@ -29,30 +29,12 @@
     firm1: {
       id: 'firm1',
       name: 'M/S. M.C. PATIL TRADERS',
-      tagline: 'GENERAL MERCHANTS & COMMISSION AGENTS',
-      address: 'Shop No. 75, APMC Yard, Lal Bahadur Shastri Gunj, SEDAM-585222 - Dist. Kalaburagi',
-      gstin: '29BEQPP6717J1ZO',
-      stateCode: '29',
-      cell: '8121301555',
-      jurisdiction: 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM',
-      bankName: 'SBI Bank, Sedam Branch',
-      ifsc: 'SBIN0020235',
-      accountNo: '40416759480',
       nextTaxPaidNo: 19,
       nextUnpaidNo: 1
     },
     firm2: {
       id: 'firm2',
       name: 'M/S. PATIL & COMPANY',
-      tagline: 'GENERAL MERCHANT & COMMISSION AGENT',
-      address: 'APMC Yard, Lal Bahadur Shastri Gunj, SEDAM-585222 - Dist. Kalaburagi',
-      gstin: '29AAGFS04383122',
-      stateCode: '29',
-      cell: '',
-      jurisdiction: 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM',
-      bankName: '',
-      ifsc: '',
-      accountNo: '',
       nextTaxPaidNo: 1,
       nextUnpaidNo: 1
     }
@@ -342,13 +324,28 @@
      ------------------------------------------------------------------------ */
   function mergeFirm(defaults, stored) {
     if (!stored || typeof stored !== 'object') return { ...defaults };
+    const cleanName = String(stored.name || '').trim() || defaults.name;
     return {
-      ...defaults,
-      ...stored,
       id: defaults.id,
+      name: cleanName,
       nextTaxPaidNo: Math.max(1, parseInt(stored.nextTaxPaidNo, 10) || defaults.nextTaxPaidNo),
       nextUnpaidNo: Math.max(1, parseInt(stored.nextUnpaidNo, 10) || defaults.nextUnpaidNo)
     };
+  }
+
+  function sanitizeSavedBill(bill) {
+    if (!bill || typeof bill !== 'object') return bill;
+    const copy = { ...bill };
+    delete copy.buyerPlace;
+    delete copy.buyerGstin;
+    if (copy.firmSnapshot && typeof copy.firmSnapshot === 'object') {
+      const fid = copy.firmSnapshot.id === 'firm2' ? 'firm2' : 'firm1';
+      copy.firmSnapshot = {
+        id: fid,
+        name: String(copy.firmSnapshot.name || '').trim() || DEFAULT_FIRMS[fid].name
+      };
+    }
+    return copy;
   }
 
   function loadState() {
@@ -366,7 +363,7 @@
           firm1: mergeFirm(fallbackFirms.firm1, parsed.firms && parsed.firms.firm1),
           firm2: mergeFirm(fallbackFirms.firm2, parsed.firms && parsed.firms.firm2)
         },
-        bills: Array.isArray(parsed.bills) ? parsed.bills : []
+        bills: Array.isArray(parsed.bills) ? parsed.bills.map(sanitizeSavedBill) : []
       };
     } catch (err) {
       state = { activeFirmId: 'firm1', firms: fallbackFirms, bills: [] };
@@ -394,9 +391,7 @@
     switchFirm1: document.getElementById('switch-firm1'),
     switchFirm2: document.getElementById('switch-firm2'),
     switchFirm1Name: document.getElementById('switch-firm1-name'),
-    switchFirm1Gstin: document.getElementById('switch-firm1-gstin'),
     switchFirm2Name: document.getElementById('switch-firm2-name'),
-    switchFirm2Gstin: document.getElementById('switch-firm2-gstin'),
 
     tabNewBill: document.getElementById('tab-new-bill'),
     tabLedger: document.getElementById('tab-ledger'),
@@ -417,9 +412,6 @@
 
     activeFirmBadge: document.getElementById('active-firm-badge'),
     bannerFirmName: document.getElementById('banner-firm-name'),
-    bannerFirmTagline: document.getElementById('banner-firm-tagline'),
-    bannerFirmMeta: document.getElementById('banner-firm-meta'),
-    bannerFirmJurisdiction: document.getElementById('banner-firm-jurisdiction'),
 
     btnTypeTaxPaid: document.getElementById('btn-type-tax-paid'),
     btnTypeUnpaid: document.getElementById('btn-type-unpaid'),
@@ -433,8 +425,6 @@
     billDate: document.getElementById('bill-date'),
     brokerFieldWrap: document.getElementById('broker-field-wrap'),
     buyerName: document.getElementById('buyer-name'),
-    buyerPlace: document.getElementById('buyer-place'),
-    buyerGstin: document.getElementById('buyer-gstin'),
     brokerName: document.getElementById('broker-name'),
 
     itemsSectionTitle: document.getElementById('items-section-title'),
@@ -556,15 +546,6 @@
     settingsTabFirm2: document.getElementById('settings-tab-firm2'),
     firmSettingsForm: document.getElementById('firm-settings-form'),
     cfgFirmName: document.getElementById('cfg-firm-name'),
-    cfgFirmTagline: document.getElementById('cfg-firm-tagline'),
-    cfgFirmAddress: document.getElementById('cfg-firm-address'),
-    cfgFirmGstin: document.getElementById('cfg-firm-gstin'),
-    cfgFirmStateCode: document.getElementById('cfg-firm-state-code'),
-    cfgFirmCell: document.getElementById('cfg-firm-cell'),
-    cfgFirmJurisdiction: document.getElementById('cfg-firm-jurisdiction'),
-    cfgFirmBank: document.getElementById('cfg-firm-bank'),
-    cfgFirmIfsc: document.getElementById('cfg-firm-ifsc'),
-    cfgFirmAccount: document.getElementById('cfg-firm-account'),
     cfgNextTaxPaid: document.getElementById('cfg-next-tax-paid'),
     cfgNextUnpaid: document.getElementById('cfg-next-unpaid'),
     btnResetFirmDefaults: document.getElementById('btn-reset-firm-defaults'),
@@ -638,22 +619,10 @@
     els.switchFirm2.classList.toggle('active', active.id === 'firm2');
 
     els.switchFirm1Name.textContent = f1.name;
-    els.switchFirm1Gstin.textContent = `GSTIN: ${f1.gstin || 'Not Set'}`;
     els.switchFirm2Name.textContent = f2.name;
-    els.switchFirm2Gstin.textContent = `GSTIN: ${f2.gstin || 'Not Set'}`;
 
     els.activeFirmBadge.textContent = active.id === 'firm1' ? 'Firm 1 Active' : 'Firm 2 Active';
     els.bannerFirmName.textContent = active.name;
-    els.bannerFirmTagline.textContent = active.tagline;
-    els.bannerFirmJurisdiction.textContent = active.jurisdiction;
-
-    const metaParts = [
-      active.address,
-      `GSTIN: ${active.gstin || 'Not Set'}`,
-      `State Code: ${active.stateCode || '29'}`,
-      active.cell ? `Cell: ${active.cell}` : 'Cell: Set in Firm Settings'
-    ].filter(Boolean);
-    els.bannerFirmMeta.textContent = metaParts.join(' · ');
 
     // Keep Ledger & Commission Firm Filter options synced with edited firm names
     [els.filterFirm, els.commFilterFirm].forEach((selectEl) => {
@@ -900,8 +869,6 @@
       billNo: String(els.billNo.value || '').trim(),
       date: els.billDate.value,
       buyerName: String(els.buyerName.value || '').trim(),
-      buyerPlace: String(els.buyerPlace.value || '').trim(),
-      buyerGstin: String(els.buyerGstin.value || '').trim().toUpperCase(),
       brokerName: isUnpaid ? '' : String(els.brokerName.value || '').trim(),
       items: formItems.map((item) => ({ ...item })),
       addLorryAdv: 0,
@@ -1020,7 +987,8 @@
       gtcoWeighedNetQty: parseNum(validItems[idx] && validItems[idx].gtcoWeighedNetQty) || 0,
       gtcoWeighedRate: parseNum(validItems[idx] && validItems[idx].gtcoWeighedRate) || 0
     }));
-    const firmSnapshot = { ...getActiveFirm() };
+    const activeFirm = getActiveFirm();
+    const firmSnapshot = { id: activeFirm.id, name: activeFirm.name };
 
     return {
       ...cleanedDraft,
@@ -1139,8 +1107,6 @@
     els.billNo.value = bill.billNo || '';
     els.billDate.value = bill.date || getTodayISO();
     els.buyerName.value = bill.buyerName || '';
-    els.buyerPlace.value = bill.buyerPlace || '';
-    els.buyerGstin.value = bill.buyerGstin || '';
     els.brokerName.value = bill.brokerName || '';
 
     formItems = (bill.items && bill.items.length > 0 ? bill.items : [createEmptyItem()]).map((item) => ({
@@ -1246,21 +1212,6 @@
       .join('');
   }
 
-  function autofillBuyerDetailsIfKnown() {
-    const name = String(els.buyerName.value || '').trim().toLowerCase();
-    if (!name) return;
-
-    const match = state.bills.find((b) => String(b.buyerName || '').trim().toLowerCase() === name);
-    if (!match) return;
-
-    if (!els.buyerPlace.value.trim() && match.buyerPlace) {
-      els.buyerPlace.value = match.buyerPlace;
-    }
-    if (!els.buyerGstin.value.trim() && match.buyerGstin) {
-      els.buyerGstin.value = match.buyerGstin;
-    }
-  }
-
   /* ------------------------------------------------------------------------
      Saved Bills Ledger, KPIs & Filtering
      ------------------------------------------------------------------------ */
@@ -1284,7 +1235,6 @@
         const haystack = [
           bill.billNo,
           bill.buyerName,
-          bill.buyerPlace,
           bill.brokerName,
           itemText
         ].join(' ').toLowerCase();
@@ -1427,7 +1377,6 @@
         </td>
         <td>
           <strong>${escapeHTML(bill.buyerName)}</strong>
-          ${bill.buyerPlace ? `<br><small>${escapeHTML(bill.buyerPlace)}</small>` : ''}
         </td>
         <td>${escapeHTML(summary)}</td>
         <td class="num-col tabular">${formatQty(t.totalQty)}</td>
@@ -1846,7 +1795,6 @@
           </td>
           <td>
             <strong>${escapeHTML(bill.buyerName || '—')}</strong>
-            ${bill.buyerPlace ? `<br><small>${escapeHTML(bill.buyerPlace)}</small>` : ''}
           </td>
           <td class="num-col tabular">${formatINR(metrics.goodsValue)}</td>
           <td class="num-col tabular">${formatINR(metrics.grossCommission)}</td>
@@ -2002,9 +1950,7 @@
     const partySectionHtml = `
       <div class="inv-party-single">
         <div class="inv-kv-line"><span class="inv-k">M/s.:</span><span class="inv-v"><strong>${escapeHTML(bill.buyerName || '—')}</strong></span></div>
-        <div class="inv-kv-line"><span class="inv-k">Place:</span><span class="inv-v">${escapeHTML(bill.buyerPlace || '—')}</span></div>
-        <div class="inv-kv-line"><span class="inv-k">Buyer GSTIN:</span><span class="inv-v">${escapeHTML(bill.buyerGstin || '—')}</span></div>
-        ${!isUnpaid && bill.brokerName ? `<div class="inv-kv-line inv-kv-span"><span class="inv-k">Sales Through Broker:</span><span class="inv-v">${escapeHTML(bill.brokerName)}</span></div>` : ''}
+        ${!isUnpaid && bill.brokerName ? `<div class="inv-kv-line"><span class="inv-k">Sales Through Broker:</span><span class="inv-v">${escapeHTML(bill.brokerName)}</span></div>` : ''}
       </div>
     `;
 
@@ -2046,16 +1992,8 @@
       : 'Less / Discount';
 
     els.a4Sheet.innerHTML = `
-      <div class="inv-top-strip">
-        <span>GSTIN: ${escapeHTML(firm.gstin || '—')} &nbsp;|&nbsp; State Code: ${escapeHTML(firm.stateCode || '29')}</span>
-        <span class="inv-jurisdiction">${escapeHTML(firm.jurisdiction || 'ALL CLAIMS WILL BE DEALT & SETTLED AT SEDAM')}</span>
-        <span>Cell: ${escapeHTML(firm.cell || '—')}</span>
-      </div>
-
       <div class="inv-firm-header">
         <h2>${escapeHTML(firm.name)}</h2>
-        <p class="inv-firm-tagline">${escapeHTML(firm.tagline)}</p>
-        <p class="inv-firm-address">${escapeHTML(firm.address)}</p>
       </div>
 
       <div class="inv-meta-strip">
@@ -2137,12 +2075,6 @@
       </div>
 
       <div class="inv-footer-grid">
-        <div class="inv-bank-box">
-          <div class="inv-box-heading"><span>Bank Details</span></div>
-          <div class="inv-kv-line"><span class="inv-k">Bank:</span><span class="inv-v">${escapeHTML(firm.bankName || '—')}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">A/c No.:</span><span class="inv-v tabular">${escapeHTML(firm.accountNo || '—')}</span></div>
-          <div class="inv-kv-line"><span class="inv-k">IFSC Code:</span><span class="inv-v">${escapeHTML(firm.ifsc || '—')}</span></div>
-        </div>
         <div class="inv-terms-box">
           <div class="inv-box-heading">
             <span>Terms &amp; Conditions</span>
@@ -2175,11 +2107,12 @@
   function previewCurrentDraft() {
     const draft = readFormDraft();
     const totals = computeBillTotals(draft);
+    const activeFirm = getActiveFirm();
     const previewBill = {
       ...draft,
       items: totals.computedItems,
       totals,
-      firmSnapshot: { ...getActiveFirm() }
+      firmSnapshot: { id: activeFirm.id, name: activeFirm.name }
     };
     openPrintModalForBill(previewBill, true);
   }
@@ -2195,15 +2128,6 @@
     els.settingsTabFirm2.classList.toggle('active', settingsFirmId === 'firm2');
 
     els.cfgFirmName.value = firm.name || '';
-    els.cfgFirmTagline.value = firm.tagline || '';
-    els.cfgFirmAddress.value = firm.address || '';
-    els.cfgFirmGstin.value = firm.gstin || '';
-    els.cfgFirmStateCode.value = firm.stateCode || '';
-    els.cfgFirmCell.value = firm.cell || '';
-    els.cfgFirmJurisdiction.value = firm.jurisdiction || '';
-    els.cfgFirmBank.value = firm.bankName || '';
-    els.cfgFirmIfsc.value = firm.ifsc || '';
-    els.cfgFirmAccount.value = firm.accountNo || '';
     els.cfgNextTaxPaid.value = String(firm.nextTaxPaidNo || 1);
     els.cfgNextUnpaid.value = String(firm.nextUnpaidNo || 1);
   }
@@ -2212,7 +2136,7 @@
     event.preventDefault();
     const name = String(els.cfgFirmName.value || '').trim();
     if (!name) {
-      showToast('Firm Name cannot be empty.', true);
+      showToast('Shop / Firm Name cannot be empty.', true);
       els.cfgFirmName.focus();
       return;
     }
@@ -2220,15 +2144,6 @@
     state.firms[settingsFirmId] = {
       id: settingsFirmId,
       name,
-      tagline: String(els.cfgFirmTagline.value || '').trim(),
-      address: String(els.cfgFirmAddress.value || '').trim(),
-      gstin: String(els.cfgFirmGstin.value || '').trim().toUpperCase(),
-      stateCode: String(els.cfgFirmStateCode.value || '').trim(),
-      cell: String(els.cfgFirmCell.value || '').trim(),
-      jurisdiction: String(els.cfgFirmJurisdiction.value || '').trim(),
-      bankName: String(els.cfgFirmBank.value || '').trim(),
-      ifsc: String(els.cfgFirmIfsc.value || '').trim().toUpperCase(),
-      accountNo: String(els.cfgFirmAccount.value || '').trim(),
       nextTaxPaidNo: Math.max(1, parseInt(els.cfgNextTaxPaid.value, 10) || 1),
       nextUnpaidNo: Math.max(1, parseInt(els.cfgNextUnpaid.value, 10) || 1)
     };
@@ -2380,11 +2295,12 @@
           firm2: mergeFirm(defaults.firm2, parsed.firms.firm2)
         };
         const restoredBills = parsed.bills.map((bill) => {
-          const totals = computeBillTotals(bill);
+          const clean = sanitizeSavedBill(bill);
+          const totals = computeBillTotals(clean);
           return {
-            ...bill,
-            firmId: bill.firmId === 'firm2' ? 'firm2' : 'firm1',
-            billType: bill.billType === 'unpaid' ? 'unpaid' : 'tax_paid',
+            ...clean,
+            firmId: clean.firmId === 'firm2' ? 'firm2' : 'firm1',
+            billType: clean.billType === 'unpaid' ? 'unpaid' : 'tax_paid',
             items: totals.computedItems,
             totals
           };
@@ -2973,8 +2889,8 @@
       buyer = {
         id: 'buy_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
         name: buyerNameClean,
-        contact: savedBill.buyerPlace || '',
-        license: savedBill.buyerGstin || ''
+        contact: '',
+        license: ''
       };
       gtco.masters.buyers.unshift(buyer);
     }
@@ -3353,9 +3269,6 @@
     [els.chargePhonePostage, els.chargeOthers, els.chargeLess].forEach((input) => {
       input.addEventListener('input', recalculateFormTotals);
     });
-
-    // Buyer autocomplete fill Place & GSTIN if empty
-    els.buyerName.addEventListener('change', autofillBuyerDetailsIfKnown);
 
     // Quick Commodity Chips
     document.querySelectorAll('.chip-btn[data-commodity]').forEach((btn) => {

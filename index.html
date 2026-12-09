@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>APMC Billing Portal — Sedam | Tax-Paid &amp; Unpaid Bills</title>
-  <link rel="stylesheet" href="style.css?v=6.2">
+  <title>APMC Billing Portal | Tax-Paid &amp; Unpaid Bills</title>
+  <link rel="stylesheet" href="style.css?v=6.3">
   <script src="sync-engine.js?v=6.1" defer></script>
-  <script src="script.js?v=6.2" defer></script>
+  <script src="script.js?v=6.3" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -17,7 +17,7 @@
           <div class="brand-mark" aria-hidden="true">APMC</div>
           <div class="brand-copy">
             <h1>APMC Billing Portal</h1>
-            <p>Sedam Agricultural Produce Market · Tax-Paid &amp; Unpaid Billing</p>
+            <p>Tax-Paid &amp; Unpaid Billing</p>
           </div>
         </div>
 
@@ -27,14 +27,12 @@
               <span class="firm-dot firm-dot-1" aria-hidden="true"></span>
               <span class="firm-btn-text">
                 <strong id="switch-firm1-name">M/S. M.C. PATIL TRADERS</strong>
-                <small id="switch-firm1-gstin">GSTIN: 29BEQPP6717J1ZO</small>
               </span>
             </button>
             <button type="button" class="firm-btn" data-firm-id="firm2" id="switch-firm2">
               <span class="firm-dot firm-dot-2" aria-hidden="true"></span>
               <span class="firm-btn-text">
                 <strong id="switch-firm2-name">M/S. PATIL &amp; COMPANY</strong>
-                <small id="switch-firm2-gstin">GSTIN: 29AAGFS04383122</small>
               </span>
             </button>
           </div>
@@ -99,11 +97,8 @@
           <div class="firm-summary">
             <div class="firm-summary-top">
               <span class="active-firm-pill" id="active-firm-badge">Active Firm</span>
-              <span class="jurisdiction-tag" id="banner-firm-jurisdiction">ALL CLAIMS WILL BE DEALT &amp; SETTLED AT SEDAM</span>
             </div>
             <h2 id="banner-firm-name">M/S. M.C. PATIL TRADERS</h2>
-            <p class="firm-tagline" id="banner-firm-tagline">GENERAL MERCHANTS &amp; COMMISSION AGENTS</p>
-            <p class="firm-meta" id="banner-firm-meta"></p>
           </div>
 
           <div class="bill-type-box">
@@ -122,10 +117,10 @@
         </div>
 
         <form id="bill-form" novalidate>
-          <!-- 1. Bill Metadata & Buyer Details (No Transport / Lorry fields) -->
+          <!-- 1. Bill Metadata & Buyer Details (Shop Name & Buyer Name only; no addresses, phone, GST, or bank info) -->
           <div class="card">
             <div class="card-header">
-              <h3 id="buyer-section-title">1. Bill &amp; Buyer / Consignee Details</h3>
+              <h3 id="buyer-section-title">1. Bill &amp; Buyer Details</h3>
               <span class="type-pill-inline badge-tax-paid" id="form-type-pill">TAX PAID BILL</span>
             </div>
             <div class="form-grid form-grid-3">
@@ -147,14 +142,6 @@
               <div class="form-field">
                 <label for="buyer-name">M/s. (Buyer Trader / Company Name) <span class="required-star">*</span></label>
                 <input type="text" id="buyer-name" list="buyer-suggestions" required placeholder="Enter or select buyer trader / company name" autocomplete="off">
-              </div>
-              <div class="form-field">
-                <label for="buyer-place">Place</label>
-                <input type="text" id="buyer-place" placeholder="e.g., Kalaburagi / Hyderabad">
-              </div>
-              <div class="form-field">
-                <label for="buyer-gstin">Buyer GSTIN</label>
-                <input type="text" id="buyer-gstin" class="uppercase-input" placeholder="e.g., 29ABCDE1234F1Z5" maxlength="15">
               </div>
             </div>
           </div>
@@ -570,7 +557,7 @@
     <div id="modal-firm-settings" class="modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="firm-settings-title">
       <div class="modal-dialog modal-lg">
         <div class="modal-header">
-          <h3 id="firm-settings-title">Firm Settings &amp; Bank Details</h3>
+          <h3 id="firm-settings-title">Firm Settings</h3>
           <button type="button" class="modal-close" data-close-modal="modal-firm-settings" aria-label="Close">&times;</button>
         </div>
 
@@ -586,44 +573,8 @@
         <form id="firm-settings-form" class="modal-body">
           <div class="form-grid">
             <div class="form-field col-span-2">
-              <label for="cfg-firm-name">Firm Name <span class="required-star">*</span></label>
+              <label for="cfg-firm-name">Shop / Firm Name <span class="required-star">*</span></label>
               <input type="text" id="cfg-firm-name" required>
-            </div>
-            <div class="form-field col-span-2">
-              <label for="cfg-firm-tagline">Subtitle / Tagline</label>
-              <input type="text" id="cfg-firm-tagline">
-            </div>
-            <div class="form-field col-span-2">
-              <label for="cfg-firm-address">Shop No. &amp; Address</label>
-              <input type="text" id="cfg-firm-address">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-gstin">GSTIN</label>
-              <input type="text" id="cfg-firm-gstin" class="uppercase-input" maxlength="15">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-state-code">State Code</label>
-              <input type="text" id="cfg-firm-state-code" maxlength="4">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-cell">Cell / Phone</label>
-              <input type="text" id="cfg-firm-cell">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-jurisdiction">Jurisdiction Line</label>
-              <input type="text" id="cfg-firm-jurisdiction">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-bank">Bank Name &amp; Branch</label>
-              <input type="text" id="cfg-firm-bank">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-ifsc">IFSC Code</label>
-              <input type="text" id="cfg-firm-ifsc" class="uppercase-input">
-            </div>
-            <div class="form-field">
-              <label for="cfg-firm-account">Account Number</label>
-              <input type="text" id="cfg-firm-account">
             </div>
             <div class="form-field">
               <label for="cfg-next-tax-paid">Next Tax-Paid Bill No.</label>
@@ -652,7 +603,7 @@
         <div class="print-toolbar no-print">
           <div>
             <h3 id="print-preview-title">A4 Bill Print Preview</h3>
-            <small id="print-preview-subtitle">Sedam APMC Invoice Layout</small>
+            <small id="print-preview-subtitle">A4 Invoice Layout</small>
           </div>
           <div class="print-toolbar-actions">
             <button type="button" class="btn btn-primary" id="btn-do-print">&#128424; Print / Save as PDF</button>

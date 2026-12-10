@@ -2900,13 +2900,12 @@
 
     gtcoItems.forEach((item) => {
       const lotId = item.gtcoLotId;
-      const isShopLot = item.gtcoTargetType === 'shop' || String(lotId).startsWith('SL-');
+      const sl = (item.gtcoTargetType === 'shop' || String(lotId).startsWith('SL-'))
+        ? (gtco.shopStockLots || []).find((s) => (item.gtcoTargetId && s.id === item.gtcoTargetId) || s.shopLotId === lotId)
+        : null;
 
-      if (isShopLot) {
-        const sl = gtco.shopStockLots.find(
-          (s) => (item.gtcoTargetId && s.id === item.gtcoTargetId) || s.shopLotId === lotId
-        );
-        if (!sl || sl.status === 'Sold') return;
+      if (sl) {
+        if (sl.status === 'Sold') return;
 
         const availBags = parseNum(sl.bags);
         const unitKg = parseNum(sl.bagSizeKg) || item.gtcoUnitKg || 50;

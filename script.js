@@ -3173,6 +3173,7 @@
         localStorage.setItem(loaded.key, JSON.stringify(gtco));
         if (window.GtcoSyncEngine && !suppressCloudMark) {
           window.GtcoSyncEngine.markLocalChanged('gtco');
+          window.GtcoSyncEngine.syncNow('push').catch(() => {});
         }
       } catch (err) {
         return 0;

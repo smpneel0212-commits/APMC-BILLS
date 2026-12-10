@@ -3077,11 +3077,7 @@
         const totalLotVarianceKg = round2(totalSoldNetKg - parseNum(lot.originalWeighedNetKg));
 
         if (isPartial && remBags > 0) {
-          const origRaw = parseNum(lot.unweighedBags) || availBags;
-          const rawMoved = Math.min(origRaw, Math.max(sellBags, Math.round((sellBags / Math.max(1, origWeighedBags)) * origRaw * 10) / 10));
-
           lot.weighedBags = remBags;
-          lot.unweighedBags = Math.max(remBags, Math.round((origRaw - rawMoved) * 10) / 10);
           lot.initialWeighedNetKg = Math.max(0, round2(parentWeighedKg - childWeighedKg));
           lot.currentNetKg = Math.max(0, round2((parseNum(lot.currentNetKg) > 0 ? parseNum(lot.currentNetKg) : parentWeighedKg) - childWeighedKg));
           lot.status = 'Weighed (Not Sold)';

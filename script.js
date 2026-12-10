@@ -3055,61 +3055,44 @@
         const weighedRatePerQtl = parseNum(lot.weighedRatePerQtl) || parseNum(lot.purchaseRatePerQtl) || 0;
         const totalPayable = item.value > 0 ? item.value : round2((soldNetKg * item.rate) / 100);
 
-        if (isPartial) {
-          const soldLotId = nextSplitLotCode(lot.lotId, gtco.inwardLots, 'lotId');
+        if (!lot.originalWeighedBags) lot.originalWeighedBags = origWeighedBags;
+        if (!lot.originalWeighedNetKg) lot.originalWeighedNetKg = parentWeighedKg;
+        if (!Array.isArray(lot.partialSales)) lot.partialSales = [];
+
+        lot.partialSales.push({
+          billNumber: savedBill.billNo,
+          buyerId: buyer.id,
+          buyerName: buyer.name,
+          bags: sellBags,
+          weighedKg: childWeighedKg,
+          soldNetKg,
+          varianceKg: weightVarianceKg,
+          ratePerQtl: item.rate,
+          totalPayable,
+          soldDateTime
+        });
+
+        const remBags = Math.max(0, origWeighedBags - sellBags);
+        const totalSoldNetKg = round2(lot.partialSales.reduce((s, p) => s + parseNum(p.soldNetKg), 0));
+        const totalLotVarianceKg = round2(totalSoldNetKg - parseNum(lot.originalWeighedNetKg));
+
+        if (isPartial && remBags > 0) {
           const origRaw = parseNum(lot.unweighedBags) || availBags;
-          const origWeighed = parseNum(lot.weighedBags) || availBags;
-          const rawMoved = Math.min(origRaw, Math.max(sellBags, Math.round((sellBags / Math.max(1, origWeighed)) * origRaw * 10) / 10));
+          const rawMoved = Math.min(origRaw, Math.max(sellBags, Math.round((sellBags / Math.max(1, origWeighedBags)) * origRaw * 10) / 10));
 
-          const soldChildLot = {
-            lotId: soldLotId,
-            parentLotId: lot.lotId,
-            originShopId: lot.originShopId || lot.currentShopId,
-            currentShopId: lot.currentShopId,
-            sourceType: lot.sourceType || 'farmer',
-            farmerId: lot.farmerId || '',
-            purchaseSource: lot.purchaseSource || '',
-            purchaseRatePerQtl: lot.purchaseRatePerQtl || 0,
-            weighedRatePerQtl,
-            commodityId: lot.commodityId,
-            unweighedBags: rawMoved,
-            arrivalDateTime: lot.arrivalDateTime,
-            locationId: lot.locationId,
-            status: 'Sold',
-            weighedBags: sellBags,
-            weighUnitKg: unitKg,
-            initialWeighedNetKg: childWeighedKg,
-            soldNetKg,
-            currentNetKg: soldNetKg,
-            weightVarianceKg,
-            residualLooseKg: 0,
-            weighedDateTime: lot.weighedDateTime || soldDateTime,
-            buyerId: buyer.id,
-            billNumber: savedBill.billNo,
-            ratePerQtl: item.rate,
-            totalBuyerPayable: totalPayable,
-            soldDateTime,
-            movementHistory: JSON.parse(JSON.stringify(lot.movementHistory || []))
-          };
-
-          lot.weighedBags = Math.max(0, origWeighed - sellBags);
-          lot.unweighedBags = Math.max(lot.weighedBags, Math.round((origRaw - rawMoved) * 10) / 10);
+          lot.weighedBags = remBags;
+          lot.unweighedBags = Math.max(remBags, Math.round((origRaw - rawMoved) * 10) / 10);
           lot.initialWeighedNetKg = Math.max(0, round2(parentWeighedKg - childWeighedKg));
-          if (parseNum(lot.currentNetKg) > 0) {
-            lot.currentNetKg = Math.max(0, round2(parseNum(lot.currentNetKg) - childWeighedKg));
-          }
-          if (lot.status === 'Stored (Unweighed)') {
-            lot.status = 'Weighed (Not Sold)';
-          }
+          lot.currentNetKg = Math.max(0, round2((parseNum(lot.currentNetKg) > 0 ? parseNum(lot.currentNetKg) : parentWeighedKg) - childWeighedKg));
+          lot.status = 'Weighed (Not Sold)';
 
-          gtco.inwardLots.unshift(soldChildLot);
           gtco.sales.unshift({
             id: 'sale_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
             ownerType: 'farmer',
             shopId: lot.currentShopId,
             sourceType: lot.sourceType || 'farmer',
             purchaseSource: lot.purchaseSource || '',
-            lotId: soldLotId,
+            lotId: lot.lotId,
             parentLotId: lot.lotId,
             isSplitSale: true,
             farmerId: lot.farmerId || '',
@@ -3129,12 +3112,12 @@
           });
         } else {
           lot.status = 'Sold';
-          lot.weighedBags = sellBags;
+          lot.weighedBags = lot.originalWeighedBags;
           lot.weighUnitKg = unitKg;
-          lot.initialWeighedNetKg = parentWeighedKg;
-          lot.soldNetKg = soldNetKg;
-          lot.currentNetKg = soldNetKg;
-          lot.weightVarianceKg = weightVarianceKg;
+          lot.initialWeighedNetKg = lot.originalWeighedNetKg;
+          lot.soldNetKg = totalSoldNetKg;
+          lot.currentNetKg = totalSoldNetKg;
+          lot.weightVarianceKg = totalLotVarianceKg;
           lot.weighedRatePerQtl = weighedRatePerQtl;
           lot.weighedDateTime = lot.weighedDateTime || soldDateTime;
           lot.buyerId = buyer.id;

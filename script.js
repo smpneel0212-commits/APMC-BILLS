@@ -57,6 +57,7 @@
   let pendingConfirmAction = null;
   let formItems = [];
   let gtcoPickerTargetRowId = null; // null => auto-select empty/new row
+  let gtcoSelectedUids = new Set();
   let gtcoStatusFilterTouched = false;
   let gtcoBridgeChannel = null;
   let suppressCloudMark = false;
@@ -133,8 +134,15 @@
     return `For : M/s. ${cleaned || firmName}`;
   }
 
+  let uniqueIdSeq = 0;
+
+  function createUniqueId(prefix) {
+    uniqueIdSeq += 1;
+    return `${prefix}_${Date.now().toString(36)}_${uniqueIdSeq}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
   function createRowId() {
-    return 'row_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    return createUniqueId('row');
   }
 
   function createEmptyItem() {
@@ -150,7 +158,9 @@
       gtcoTargetId: '',
       gtcoUnitKg: '',
       gtcoWeighedNetQty: '',
-      gtcoWeighedRate: ''
+      gtcoWeighedRate: '',
+      gtcoSyncId: '',
+      gtcoSyncedBillNo: ''
     };
   }
 
@@ -461,10 +471,12 @@
     gtcoSearch: document.getElementById('gtco-search'),
     gtcoFilterShop: document.getElementById('gtco-filter-shop'),
     gtcoFilterStatus: document.getElementById('gtco-filter-status'),
+    gtcoSelectAllVisible: document.getElementById('gtco-select-all-visible'),
     gtcoStockTbody: document.getElementById('gtco-stock-tbody'),
     gtcoEmptyState: document.getElementById('gtco-empty-state'),
     gtcoEmptyTitle: document.getElementById('gtco-empty-title'),
     gtcoSyncKeyInfo: document.getElementById('gtco-sync-key-info'),
+    btnAddSelectedGtco: document.getElementById('btn-add-selected-gtco'),
     btnImportGtcoJson: document.getElementById('btn-import-gtco-json'),
     gtcoJsonInput: document.getElementById('gtco-json-input'),
 
@@ -766,6 +778,20 @@
       tr.dataset.rowId = item.id;
       const rowValue = round2(Math.max(0, parseNum(item.netQty)) * Math.max(0, parseNum(item.rate)));
 
+      const itemHasManualText = Boolean(
+        String(item.commodity || '').trim() ||
+        parseNum(item.bags) > 0 ||
+        parseNum(item.netQty) > 0
+      );
+      const lotStatusTag = item.gtcoLotId
+        ? `<span class="lot-tag-inline ${item.gtcoSyncedBillNo ? 'lot-tag-synced' : ''}">
+            <span>GTCO Lot: ${escapeHTML(item.gtcoLotId)}${!isUnpaid && item.farmerName ? ` · ${escapeHTML(item.farmerName)}` : ''}${parseNum(item.gtcoWeighedRate) > 0 ? ` · Weigh ₹${parseNum(item.gtcoWeighedRate)}/Qtl` : ''}${item.gtcoSyncedBillNo ? ` · Synced #${escapeHTML(item.gtcoSyncedBillNo)}` : ''}</span>
+            <button type="button" class="btn-unlink-lot" title="Clear GTCO Stock link" aria-label="Clear GTCO Stock link">&times;</button>
+          </span>`
+        : (itemHasManualText
+          ? '<span class="lot-tag-inline lot-tag-manual">Manual row · click Stock above/right to link GTCO lot</span>'
+          : '');
+
       tr.innerHTML = `
         <td class="center-col tabular">${index + 1}</td>
         <td>
@@ -774,7 +800,7 @@
                    value="${escapeHTML(item.commodity)}" placeholder="e.g., Tur (Pigeon Pea)" autocomplete="off">
             <button type="button" class="btn-pick-row" title="Select from GTCO Stock Tracker">&#128230; Stock</button>
           </div>
-          ${item.gtcoLotId ? `<span class="lot-tag-inline">GTCO Lot: ${escapeHTML(item.gtcoLotId)}${!isUnpaid && item.farmerName ? ` · ${escapeHTML(item.farmerName)}` : ''}${parseNum(item.gtcoWeighedRate) > 0 ? ` · Weigh ₹${parseNum(item.gtcoWeighedRate)}/Qtl` : ''}</span>` : ''}
+          ${lotStatusTag}
         </td>
         ${isUnpaid ? `
         <td>
@@ -985,7 +1011,9 @@
       gtcoTargetId: String((validItems[idx] && validItems[idx].gtcoTargetId) || '').trim(),
       gtcoUnitKg: parseNum(validItems[idx] && validItems[idx].gtcoUnitKg) || 0,
       gtcoWeighedNetQty: parseNum(validItems[idx] && validItems[idx].gtcoWeighedNetQty) || 0,
-      gtcoWeighedRate: parseNum(validItems[idx] && validItems[idx].gtcoWeighedRate) || 0
+      gtcoWeighedRate: parseNum(validItems[idx] && validItems[idx].gtcoWeighedRate) || 0,
+      gtcoSyncId: String((validItems[idx] && validItems[idx].gtcoSyncId) || '').trim(),
+      gtcoSyncedBillNo: String((validItems[idx] && validItems[idx].gtcoSyncedBillNo) || '').trim()
     }));
     const activeFirm = getActiveFirm();
     const firmSnapshot = { id: activeFirm.id, name: activeFirm.name };
@@ -1013,8 +1041,11 @@
         };
         state.bills[idx] = updated;
         saveState();
+        const syncedLots = syncBillToGtcoStockTracker(updated);
+        saveState();
         refreshAllDerivedViews();
-        showToast(`Updated Bill #${updated.billNo} (${updated.firmSnapshot.name}).`);
+        const syncSuffix = syncedLots > 0 ? ` & synced ${syncedLots} GTCO item(s)` : '';
+        showToast(`Updated Bill #${updated.billNo} (${updated.firmSnapshot.name})${syncSuffix}.`);
         resetBillForm({ keepFirm: true, keepType: true });
         if (openPrintAfter) openPrintModalForBill(updated);
         return;
@@ -1023,7 +1054,7 @@
 
     const newBill = {
       ...record,
-      id: 'bill_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      id: createUniqueId('bill'),
       createdAt: nowIso,
       updatedAt: nowIso
     };
@@ -1051,6 +1082,7 @@
 
     saveState();
     const syncedLots = syncBillToGtcoStockTracker(newBill);
+    saveState();
     try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (e) { /* ignore */ }
     refreshAllDerivedViews();
     const syncSuffix = syncedLots > 0 ? ` & synced ${syncedLots} lot(s) to GTCO Stock Tracker` : '';
@@ -1121,7 +1153,9 @@
       gtcoTargetId: item.gtcoTargetId || '',
       gtcoUnitKg: item.gtcoUnitKg || '',
       gtcoWeighedNetQty: item.gtcoWeighedNetQty !== undefined && item.gtcoWeighedNetQty !== '' ? String(item.gtcoWeighedNetQty) : '',
-      gtcoWeighedRate: item.gtcoWeighedRate !== undefined && item.gtcoWeighedRate !== '' ? String(item.gtcoWeighedRate) : ''
+      gtcoWeighedRate: item.gtcoWeighedRate !== undefined && item.gtcoWeighedRate !== '' ? String(item.gtcoWeighedRate) : '',
+      gtcoSyncId: item.gtcoSyncId || '',
+      gtcoSyncedBillNo: item.gtcoSyncedBillNo || ''
     }));
 
     els.chargePhonePostage.value = String(bill.phonePostage ?? 0);
@@ -2585,17 +2619,31 @@
       els.gtcoEmptyTitle.textContent = 'No matching GTCO Stock Tracker lots found.';
     }
 
+    const inBillRowMap = new Map();
+    formItems.forEach((r, idx) => {
+      if (!r || !r.gtcoLotId) return;
+      if (!inBillRowMap.has(r.gtcoLotId)) inBillRowMap.set(r.gtcoLotId, []);
+      inBillRowMap.get(r.gtcoLotId).push(idx + 1);
+    });
+
+    const visibleUids = new Set(filtered.map((e) => e.uid));
     filtered.forEach((entry) => {
       const statusCls = entry.isSold
         ? 'gtco-status-sold'
         : (entry.isWeighed ? 'gtco-status-weighed' : 'gtco-status-unweighed');
+      const isChecked = gtcoSelectedUids.has(entry.uid);
+      const usedRows = inBillRowMap.get(entry.lotId) || [];
 
       const tr = document.createElement('tr');
-      tr.className = 'gtco-stock-row';
+      tr.className = `gtco-stock-row ${isChecked ? 'gtco-row-selected' : ''}`;
       tr.dataset.gtcoUid = entry.uid;
       tr.innerHTML = `
+        <td class="center-col gtco-chk-cell">
+          <input type="checkbox" class="gtco-select-chk" data-gtco-uid="${escapeHTML(entry.uid)}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHTML(entry.lotId)}">
+        </td>
         <td>
           <span class="gtco-lot-badge ${entry.sourceKind === 'shop' ? 'shop-lot' : ''}">${escapeHTML(entry.lotId)}</span>
+          ${usedRows.length > 0 ? `<br><span class="gtco-in-bill-pill">In Bill (Row #${usedRows.join(', #')})</span>` : ''}
         </td>
         <td>
           <strong>${escapeHTML(entry.farmerName)}</strong>
@@ -2622,21 +2670,44 @@
       `;
       els.gtcoStockTbody.appendChild(tr);
     });
+
+    updateGtcoSelectionUI(visibleUids);
+  }
+
+  function updateGtcoSelectionUI(visibleUids = null) {
+    const selectedCount = gtcoSelectedUids.size;
+    if (els.btnAddSelectedGtco) {
+      els.btnAddSelectedGtco.classList.toggle('hidden', selectedCount === 0);
+      els.btnAddSelectedGtco.textContent = `Add Selected Lots (${selectedCount})`;
+    }
+    if (els.gtcoSelectAllVisible) {
+      const visible = visibleUids || new Set(
+        Array.from(els.gtcoStockTbody.querySelectorAll('tr[data-gtco-uid]')).map((tr) => tr.dataset.gtcoUid)
+      );
+      const visibleCount = visible.size;
+      let checkedVisible = 0;
+      visible.forEach((uid) => {
+        if (gtcoSelectedUids.has(uid)) checkedVisible += 1;
+      });
+      els.gtcoSelectAllVisible.checked = visibleCount > 0 && checkedVisible === visibleCount;
+      els.gtcoSelectAllVisible.indeterminate = checkedVisible > 0 && checkedVisible < visibleCount;
+    }
   }
 
   let lastHandledGtcoBridgeMsgId = '';
 
   function openGtcoStockModal(targetRowId = null) {
     gtcoPickerTargetRowId = targetRowId;
+    gtcoSelectedUids = new Set();
     gtcoStatusFilterTouched = false;
     if (els.gtcoFilterStatus) els.gtcoFilterStatus.value = 'active';
     if (targetRowId) {
       const idx = formItems.findIndex((r) => r.id === targetRowId);
       els.gtcoTargetRowLabel.textContent = idx >= 0
-        ? `Selecting stock for Row #${idx + 1} · Click any row to auto-fill Farmer, Product, Bags & Net Qty`
-        : 'Click any stock row to auto-fill Farmer, Product, Bags & Net Qty';
+        ? `Selecting stock for Row #${idx + 1} · Click a row to fill Row #${idx + 1}, or tick checkboxes to add multiple lots`
+        : 'Click any stock row to auto-fill, or tick multiple lots for multi-item billing';
     } else {
-      els.gtcoTargetRowLabel.textContent = 'Click any stock row to auto-fill Farmer, Product, Bags & Net Qty into the bill';
+      els.gtcoTargetRowLabel.textContent = 'Click any stock row for single item, or tick multiple lots to add Sl.No. 1, 2, 3 together';
     }
     renderGtcoStockModal();
     openModal('modal-gtco-stock');
@@ -2670,18 +2741,33 @@
     };
   }
 
-  function applyGtcoPayloadToBill(raw) {
+  function findAutoTargetBillRow() {
+    const emptyRow = formItems.find((r) =>
+      !r.gtcoLotId &&
+      !String(r.commodity || '').trim() &&
+      !String(r.farmerName || '').trim() &&
+      !parseNum(r.netQty) &&
+      !parseNum(r.bags)
+    );
+    if (emptyRow) return emptyRow;
+
+    // Also reuse an unlinked commodity-only stub row (e.g., after Quick Add or typing commodity first)
+    return formItems.find((r) =>
+      !r.gtcoLotId &&
+      !String(r.farmerName || '').trim() &&
+      !parseNum(r.netQty) &&
+      !parseNum(r.bags)
+    ) || null;
+  }
+
+  function applyGtcoPayloadToBill(raw, options = {}) {
+    const { keepModalOpen = false, silentToast = false } = options;
     const entry = normalizeGtcoPayload(raw);
-    if (!entry) return;
+    if (!entry) return null;
 
     let targetRow = gtcoPickerTargetRowId
       ? formItems.find((r) => r.id === gtcoPickerTargetRowId)
-      : formItems.find((r) =>
-          !String(r.commodity || '').trim() &&
-          !String(r.farmerName || '').trim() &&
-          !parseNum(r.netQty) &&
-          !parseNum(r.bags)
-        );
+      : findAutoTargetBillRow();
 
     if (!targetRow) {
       targetRow = createEmptyItem();
@@ -2698,6 +2784,8 @@
     targetRow.gtcoUnitKg = entry.unitKg || 50;
     targetRow.gtcoWeighedNetQty = entry.weighedNetQtyQntl > 0 ? String(entry.weighedNetQtyQntl) : (entry.netQtyQntl > 0 ? String(entry.netQtyQntl) : '');
     targetRow.gtcoWeighedRate = entry.weighedRatePerQtl > 0 ? String(entry.weighedRatePerQtl) : '';
+    targetRow.gtcoSyncId = '';
+    targetRow.gtcoSyncedBillNo = '';
 
     if (entry.ratePerQtl > 0 && !parseNum(targetRow.rate)) {
       targetRow.rate = String(entry.ratePerQtl);
@@ -2707,17 +2795,23 @@
     }
 
     gtcoPickerTargetRowId = null;
-    closeModal('modal-gtco-stock');
-    renderItemsTable();
-    recalculateFormTotals();
 
-    const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${targetRow.id}"]`);
-    if (rowEl) {
-      const rateInput = rowEl.querySelector('[data-field="rate"]');
-      if (rateInput && !parseNum(targetRow.rate)) rateInput.focus();
+    if (!keepModalOpen) {
+      closeModal('modal-gtco-stock');
+      renderItemsTable();
+      recalculateFormTotals();
+
+      const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${targetRow.id}"]`);
+      if (rowEl) {
+        const rateInput = rowEl.querySelector('[data-field="rate"]');
+        if (rateInput && !parseNum(targetRow.rate)) rateInput.focus();
+      }
     }
 
-    showToast(`Auto-filled Lot ${entry.lotId}: ${entry.farmerName} · ${entry.commodityName} (${formatBags(entry.bags)} bags / ${formatQty(entry.netQtyQntl)} Qntl).`);
+    if (!silentToast) {
+      showToast(`Auto-filled Lot ${entry.lotId}: ${entry.farmerName} · ${entry.commodityName} (${formatBags(entry.bags)} bags / ${formatQty(entry.netQtyQntl)} Qntl).`);
+    }
+    return targetRow;
   }
 
   function applyGtcoEntryToBill(uid) {
@@ -2725,6 +2819,40 @@
     const entry = entries.find((e) => e.uid === uid);
     if (!entry) return;
     applyGtcoPayloadToBill(entry);
+  }
+
+  function addSelectedGtcoLotsToBill() {
+    if (gtcoSelectedUids.size === 0) {
+      showToast('Tick at least one lot checkbox first, or click any row directly.', true);
+      return;
+    }
+    const { entries } = getGtcoStockData();
+    const chosen = entries.filter((e) => gtcoSelectedUids.has(e.uid));
+    if (chosen.length === 0) {
+      showToast('Selected lots are no longer available.', true);
+      return;
+    }
+
+    let firstFilledRow = null;
+    chosen.forEach((entry) => {
+      const filled = applyGtcoPayloadToBill(entry, { keepModalOpen: true, silentToast: true });
+      if (!firstFilledRow && filled) firstFilledRow = filled;
+    });
+
+    gtcoSelectedUids = new Set();
+    gtcoPickerTargetRowId = null;
+    closeModal('modal-gtco-stock');
+    renderItemsTable();
+    recalculateFormTotals();
+
+    if (firstFilledRow) {
+      const rowEl = els.itemsTbody.querySelector(`tr[data-row-id="${firstFilledRow.id}"]`);
+      if (rowEl) {
+        const rateInput = rowEl.querySelector('[data-field="rate"]');
+        if (rateInput && !parseNum(firstFilledRow.rate)) rateInput.focus();
+      }
+    }
+    showToast(`Added ${chosen.length} lot(s) from GTCO Stock Tracker to bill.`);
   }
 
   function syncGtcoSnapshotFromMessage(snapshot) {
@@ -2833,7 +2961,9 @@
       gtcoTargetId: handoff.targetId || '',
       gtcoUnitKg: handoff.unitKg || 50,
       gtcoWeighedNetQty: handoff.weighedNetQty || handoff.netQty || '',
-      gtcoWeighedRate: handoff.weighedRatePerQtl || ''
+      gtcoWeighedRate: handoff.weighedRatePerQtl || '',
+      gtcoSyncId: '',
+      gtcoSyncedBillNo: ''
     }];
 
     renderFirmUI();
@@ -2867,6 +2997,123 @@
     return `${cleanBase}-S${n}`;
   }
 
+  function broadcastGtcoStateSync(snapshot) {
+    if (!gtcoBridgeChannel || !snapshot) return;
+    try {
+      gtcoBridgeChannel.postMessage({
+        type: 'GTCO_STATE_SYNC',
+        source: 'apmc',
+        msgId: createUniqueId('apmc_sync'),
+        snapshot
+      });
+    } catch (err) {
+      console.warn('BroadcastChannel GTCO_STATE_SYNC failed', err);
+    }
+  }
+
+  function updateExistingSyncedGtcoItem(gtco, savedBill, item, buyer) {
+    const syncId = String(item.gtcoSyncId || '').trim();
+    const prevBillNo = String(item.gtcoSyncedBillNo || '').trim();
+    const lotId = String(item.gtcoLotId || '').trim();
+    const soldNetKg = parseNum(item.netQty) > 0 ? round2(parseNum(item.netQty) * 100) : 0;
+    const totalPayable = item.value > 0 ? item.value : round2((soldNetKg * item.rate) / 100);
+
+    // Match by exact apmcBillId + apmcSyncId first, or backfill legacy synced items matching prior bill number & lotId
+    const matchingSales = (gtco.sales || []).filter((s) => {
+      if (!s) return false;
+      if (syncId && s.apmcBillId === savedBill.id && s.apmcSyncId === syncId) return true;
+      if (!syncId && prevBillNo && s.billNumber === prevBillNo && (s.lotId === lotId || s.parentLotId === lotId)) return true;
+      return false;
+    });
+
+    const matchedShopLots = (gtco.shopStockLots || []).filter((s) => {
+      if (!s) return false;
+      if (syncId && s.apmcBillId === savedBill.id && s.apmcSyncId === syncId) return true;
+      if (Array.isArray(s.partialSales) && s.partialSales.some((p) => p && ((syncId && p.apmcBillId === savedBill.id && p.apmcSyncId === syncId) || (!syncId && prevBillNo && p.billNumber === prevBillNo)))) {
+        return true;
+      }
+      return false;
+    });
+
+    const matchedInwardLot = (gtco.inwardLots || []).find((l) => {
+      if (!l) return false;
+      if (syncId && l.apmcBillId === savedBill.id && l.apmcSyncId === syncId) return true;
+      if (Array.isArray(l.partialSales) && l.partialSales.some((p) => p && ((syncId && p.apmcBillId === savedBill.id && p.apmcSyncId === syncId) || (!syncId && prevBillNo && p.billNumber === prevBillNo)))) {
+        return true;
+      }
+      return false;
+    });
+
+    if (matchingSales.length === 0 && matchedShopLots.length === 0 && !matchedInwardLot) {
+      return { handled: false, mutated: false };
+    }
+
+    const effectiveSyncId = syncId || createUniqueId('apmc_item');
+    item.gtcoSyncId = effectiveSyncId;
+    item.gtcoSyncedBillNo = savedBill.billNo;
+
+    matchingSales.forEach((s) => {
+      s.apmcBillId = savedBill.id;
+      s.apmcSyncId = effectiveSyncId;
+      s.billNumber = savedBill.billNo;
+      s.buyerId = buyer.id;
+      s.ratePerQtl = item.rate;
+      if (totalPayable > 0) s.totalBuyerPayable = totalPayable;
+    });
+
+    matchedShopLots.forEach((s) => {
+      if ((s.apmcBillId === savedBill.id && s.apmcSyncId === effectiveSyncId) || (!syncId && s.billNumber === prevBillNo)) {
+        s.apmcBillId = savedBill.id;
+        s.apmcSyncId = effectiveSyncId;
+        s.billNumber = savedBill.billNo;
+        s.buyerId = buyer.id;
+        s.ratePerQtl = item.rate;
+        if (totalPayable > 0) s.totalBuyerPayable = totalPayable;
+      }
+      if (Array.isArray(s.partialSales)) {
+        s.partialSales.forEach((p) => {
+          if (p && ((p.apmcBillId === savedBill.id && p.apmcSyncId === effectiveSyncId) || (!syncId && prevBillNo && p.billNumber === prevBillNo))) {
+            p.apmcBillId = savedBill.id;
+            p.apmcSyncId = effectiveSyncId;
+            p.billNumber = savedBill.billNo;
+            p.buyerId = buyer.id;
+            p.buyerName = buyer.name;
+            p.ratePerQtl = item.rate;
+            if (totalPayable > 0) p.totalPayable = totalPayable;
+          }
+        });
+      }
+    });
+
+    if (matchedInwardLot) {
+      if (Array.isArray(matchedInwardLot.partialSales)) {
+        matchedInwardLot.partialSales.forEach((p) => {
+          if (p && ((p.apmcBillId === savedBill.id && p.apmcSyncId === effectiveSyncId) || (!syncId && prevBillNo && p.billNumber === prevBillNo))) {
+            p.apmcBillId = savedBill.id;
+            p.apmcSyncId = effectiveSyncId;
+            p.billNumber = savedBill.billNo;
+            p.buyerId = buyer.id;
+            p.buyerName = buyer.name;
+            p.ratePerQtl = item.rate;
+            if (totalPayable > 0) p.totalPayable = totalPayable;
+          }
+        });
+        const allPartBills = matchedInwardLot.partialSales.map((p) => String(p.billNumber || '').trim()).filter(Boolean);
+        matchedInwardLot.billNumber = allPartBills.join(', ') || savedBill.billNo;
+        if (matchedInwardLot.status === 'Sold') {
+          matchedInwardLot.buyerId = buyer.id;
+          matchedInwardLot.ratePerQtl = item.rate;
+          const totalPay = round2(matchedInwardLot.partialSales.reduce((s, p) => s + parseNum(p.totalPayable), 0));
+          if (totalPay > 0) matchedInwardLot.totalBuyerPayable = totalPay;
+        }
+      } else {
+        matchedInwardLot.billNumber = savedBill.billNo;
+      }
+    }
+
+    return { handled: true, mutated: true };
+  }
+
   function syncBillToGtcoStockTracker(savedBill) {
     const gtcoItems = (savedBill.items || []).filter((item) => item && item.gtcoLotId);
     if (gtcoItems.length === 0) return 0;
@@ -2887,7 +3134,7 @@
     );
     if (!buyer) {
       buyer = {
-        id: 'buy_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+        id: createUniqueId('buy'),
         name: buyerNameClean,
         contact: '',
         license: ''
@@ -2896,10 +3143,21 @@
     }
 
     const soldDateTime = `${savedBill.date || getTodayISO()}T12:00`;
-    let syncedCount = 0;
+    let newlySyncedCount = 0;
+    let mutatedGtco = false;
 
     gtcoItems.forEach((item) => {
+      // If editing an already-synced bill row, update bill number/buyer/rate cleanly without double-deducting bags
+      if (item.gtcoSyncId || item.gtcoSyncedBillNo) {
+        const res = updateExistingSyncedGtcoItem(gtco, savedBill, item, buyer);
+        if (res.handled) {
+          if (res.mutated) mutatedGtco = true;
+          return;
+        }
+      }
+
       const lotId = item.gtcoLotId;
+      const syncId = item.gtcoSyncId || createUniqueId('apmc_item');
       const sl = (item.gtcoTargetType === 'shop' || String(lotId).startsWith('SL-'))
         ? (gtco.shopStockLots || []).find((s) => (item.gtcoTargetId && s.id === item.gtcoTargetId) || s.shopLotId === lotId)
         : null;
@@ -2928,7 +3186,7 @@
           const remKg = round2(remBags * unitKg);
 
           const soldChild = {
-            id: 'shoplot_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            id: createUniqueId('shoplot'),
             shopLotId: soldCode,
             parentShopLotId: sl.shopLotId,
             dateTime: sl.dateTime,
@@ -2945,6 +3203,8 @@
             status: 'Sold',
             buyerId: buyer.id,
             billNumber: savedBill.billNo,
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
             ratePerQtl: item.rate,
             totalBuyerPayable: totalPayable,
             soldDateTime,
@@ -2953,13 +3213,27 @@
           sl.bags = remBags;
           sl.totalKg = remKg;
           sl.initialWeighedNetKg = remKg;
+          if (!Array.isArray(sl.partialSales)) sl.partialSales = [];
+          sl.partialSales.push({
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
+            billNumber: savedBill.billNo,
+            soldCode,
+            buyerId: buyer.id,
+            buyerName: buyer.name,
+            bags: sellBags,
+            soldNetKg,
+            ratePerQtl: item.rate,
+            totalPayable,
+            soldDateTime
+          });
 
           const origConv = (gtco.looseConversions || []).find((c) => c.shopLotId === sl.shopLotId);
           if (origConv) {
             origConv.bagsConverted = remBags;
             origConv.kgUsed = remKg;
             gtco.looseConversions.unshift({
-              id: 'conv_' + Date.now().toString(36),
+              id: createUniqueId('conv'),
               dateTime: origConv.dateTime,
               commodityId: sl.commodityId,
               shopId: sl.shopId,
@@ -2972,13 +3246,15 @@
 
           gtco.shopStockLots.unshift(soldChild);
           gtco.sales.unshift({
-            id: 'sale_shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            id: createUniqueId('sale_shop'),
             ownerType: 'shop',
             shopId: sl.shopId,
             shopLotRefId: soldChild.id,
             lotId: soldCode,
             parentLotId: sl.shopLotId,
             isSplitSale: true,
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
             farmerId: '',
             commodityId: sl.commodityId,
             buyerId: buyer.id,
@@ -3000,16 +3276,20 @@
           sl.weightVarianceKg = weightVarianceKg;
           sl.buyerId = buyer.id;
           sl.billNumber = savedBill.billNo;
+          sl.apmcBillId = savedBill.id;
+          sl.apmcSyncId = syncId;
           sl.ratePerQtl = item.rate;
           sl.totalBuyerPayable = totalPayable;
           sl.soldDateTime = soldDateTime;
 
           gtco.sales.unshift({
-            id: 'sale_shop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            id: createUniqueId('sale_shop'),
             ownerType: 'shop',
             shopId: sl.shopId,
             shopLotRefId: sl.id,
             lotId: sl.shopLotId,
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
             farmerId: '',
             commodityId: sl.commodityId,
             buyerId: buyer.id,
@@ -3025,11 +3305,15 @@
             totalBuyerPayable: totalPayable
           });
         }
-        syncedCount += 1;
+        item.gtcoSyncId = syncId;
+        item.gtcoSyncedBillNo = savedBill.billNo;
+        newlySyncedCount += 1;
+        mutatedGtco = true;
       } else {
-        const lot = gtco.inwardLots.find((l) => l.lotId === lotId);
+        const lot = gtco.inwardLots.find((l) => l.lotId === lotId || (item.gtcoTargetId && l.lotId === item.gtcoTargetId));
         if (!lot || lot.status === 'Sold') return;
 
+        const wasUnweighed = lot.status === 'Stored (Unweighed)';
         const outwardBags = (gtco.outwardDispatches || [])
           .filter((o) => o && o.lotId === lot.lotId)
           .reduce((sum, o) => sum + parseNum(o.bags), 0);
@@ -3059,6 +3343,8 @@
         if (!Array.isArray(lot.partialSales)) lot.partialSales = [];
 
         lot.partialSales.push({
+          apmcBillId: savedBill.id,
+          apmcSyncId: syncId,
           billNumber: savedBill.billNo,
           buyerId: buyer.id,
           buyerName: buyer.name,
@@ -3071,18 +3357,42 @@
           soldDateTime
         });
 
+        const allPartBills = lot.partialSales.map((p) => String(p.billNumber || '').trim()).filter(Boolean);
         const remBags = Math.max(0, origWeighedBags - sellBags);
         const totalSoldNetKg = round2(lot.partialSales.reduce((s, p) => s + parseNum(p.soldNetKg), 0));
         const totalLotVarianceKg = round2(totalSoldNetKg - parseNum(lot.originalWeighedNetKg));
 
         if (isPartial && remBags > 0) {
           lot.weighedBags = remBags;
+          if (wasUnweighed) {
+            lot.unweighedBags = Math.max(remBags, Math.round((parseNum(lot.unweighedBags) - sellBags) * 10) / 10);
+            lot.weighedDateTime = lot.weighedDateTime || soldDateTime;
+            lot.weighUnitKg = unitKg;
+          }
           lot.initialWeighedNetKg = Math.max(0, round2(parentWeighedKg - childWeighedKg));
           lot.currentNetKg = Math.max(0, round2((parseNum(lot.currentNetKg) > 0 ? parseNum(lot.currentNetKg) : parentWeighedKg) - childWeighedKg));
           lot.status = 'Weighed (Not Sold)';
+          lot.billNumber = allPartBills.join(', ') || savedBill.billNo;
+          lot.buyerId = buyer.id;
+          lot.ratePerQtl = item.rate;
+
+          if (!Array.isArray(lot.movementHistory)) lot.movementHistory = [];
+          lot.movementHistory.push({
+            id: createUniqueId('mv'),
+            dateTime: soldDateTime,
+            action: `Partial Sale (${sellBags} Bags)`,
+            fromShopId: lot.currentShopId,
+            fromLocationId: lot.locationId,
+            toShopId: lot.currentShopId,
+            toLocationId: lot.locationId,
+            bags: sellBags,
+            reason: `Partial sale (${sellBags} bags, ${soldNetKg} kg) to ${buyer.name} via APMC-BILLS (Bill #${savedBill.billNo}); ${remBags} bags left`,
+            vehicleNo: '',
+            notes: ''
+          });
 
           gtco.sales.unshift({
-            id: 'sale_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            id: createUniqueId('sale'),
             ownerType: 'farmer',
             shopId: lot.currentShopId,
             sourceType: lot.sourceType || 'farmer',
@@ -3090,6 +3400,8 @@
             lotId: lot.lotId,
             parentLotId: lot.lotId,
             isSplitSale: true,
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
             farmerId: lot.farmerId || '',
             commodityId: lot.commodityId,
             buyerId: buyer.id,
@@ -3116,14 +3428,16 @@
           lot.weighedRatePerQtl = weighedRatePerQtl;
           lot.weighedDateTime = lot.weighedDateTime || soldDateTime;
           lot.buyerId = buyer.id;
-          lot.billNumber = savedBill.billNo;
+          lot.billNumber = allPartBills.join(', ') || savedBill.billNo;
+          lot.apmcBillId = savedBill.id;
+          lot.apmcSyncId = syncId;
           lot.ratePerQtl = item.rate;
-          lot.totalBuyerPayable = totalPayable;
+          lot.totalBuyerPayable = round2(lot.partialSales.reduce((s, p) => s + parseNum(p.totalPayable), 0)) || totalPayable;
           lot.soldDateTime = soldDateTime;
 
           if (!Array.isArray(lot.movementHistory)) lot.movementHistory = [];
           lot.movementHistory.push({
-            id: 'mv_' + Date.now().toString(36),
+            id: createUniqueId('mv'),
             dateTime: soldDateTime,
             action: 'Sold to Buyer',
             fromShopId: lot.currentShopId,
@@ -3137,12 +3451,14 @@
           });
 
           gtco.sales.unshift({
-            id: 'sale_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            id: createUniqueId('sale'),
             ownerType: 'farmer',
             shopId: lot.currentShopId,
             sourceType: lot.sourceType || 'farmer',
             purchaseSource: lot.purchaseSource || '',
             lotId: lot.lotId,
+            apmcBillId: savedBill.id,
+            apmcSyncId: syncId,
             farmerId: lot.farmerId || '',
             commodityId: lot.commodityId,
             buyerId: buyer.id,
@@ -3159,13 +3475,17 @@
             totalBuyerPayable: totalPayable
           });
         }
-        syncedCount += 1;
+        item.gtcoSyncId = syncId;
+        item.gtcoSyncedBillNo = savedBill.billNo;
+        newlySyncedCount += 1;
+        mutatedGtco = true;
       }
     });
 
-    if (syncedCount > 0) {
+    if (mutatedGtco) {
       try {
         localStorage.setItem(loaded.key, JSON.stringify(gtco));
+        broadcastGtcoStateSync(gtco);
         if (window.GtcoSyncEngine && !suppressCloudMark) {
           window.GtcoSyncEngine.markLocalChanged('gtco');
           window.GtcoSyncEngine.syncNow('push').catch(() => {});
@@ -3174,7 +3494,7 @@
         return 0;
       }
     }
-    return syncedCount;
+    return newlySyncedCount;
   }
 
   function handleImportGtcoJsonFile(file) {
@@ -3275,11 +3595,46 @@
       renderGtcoStockModal();
     });
 
+    if (els.gtcoSelectAllVisible) {
+      els.gtcoSelectAllVisible.addEventListener('change', () => {
+        const checked = els.gtcoSelectAllVisible.checked;
+        Array.from(els.gtcoStockTbody.querySelectorAll('tr[data-gtco-uid]')).forEach((tr) => {
+          const uid = tr.dataset.gtcoUid;
+          const chk = tr.querySelector('.gtco-select-chk');
+          if (checked) {
+            gtcoSelectedUids.add(uid);
+          } else {
+            gtcoSelectedUids.delete(uid);
+          }
+          if (chk) chk.checked = checked;
+          tr.classList.toggle('gtco-row-selected', checked);
+        });
+        updateGtcoSelectionUI();
+      });
+    }
+
     els.gtcoStockTbody.addEventListener('click', (event) => {
       const row = event.target.closest('tr[data-gtco-uid]');
       if (!row) return;
-      applyGtcoEntryToBill(row.dataset.gtcoUid);
+      const uid = row.dataset.gtcoUid;
+      if (event.target.closest('.gtco-select-chk') || event.target.closest('.gtco-chk-cell')) {
+        const chk = row.querySelector('.gtco-select-chk');
+        const nextChecked = event.target.closest('.gtco-select-chk') ? chk.checked : !chk.checked;
+        if (chk && !event.target.closest('.gtco-select-chk')) chk.checked = nextChecked;
+        if (nextChecked) {
+          gtcoSelectedUids.add(uid);
+        } else {
+          gtcoSelectedUids.delete(uid);
+        }
+        row.classList.toggle('gtco-row-selected', nextChecked);
+        updateGtcoSelectionUI();
+        return;
+      }
+      applyGtcoEntryToBill(uid);
     });
+    if (els.btnAddSelectedGtco) {
+      els.btnAddSelectedGtco.addEventListener('click', addSelectedGtcoLotsToBill);
+    }
     els.btnImportGtcoJson.addEventListener('click', () => els.gtcoJsonInput.click());
     els.gtcoJsonInput.addEventListener('change', (event) => {
       const file = event.target.files && event.target.files[0];
@@ -3350,6 +3705,26 @@
     });
 
     els.itemsTbody.addEventListener('click', (event) => {
+      const unlinkBtn = event.target.closest('.btn-unlink-lot');
+      if (unlinkBtn) {
+        const tr = unlinkBtn.closest('tr[data-row-id]');
+        if (!tr) return;
+        const item = formItems.find((r) => r.id === tr.dataset.rowId);
+        if (item) {
+          item.gtcoLotId = '';
+          item.gtcoTargetType = '';
+          item.gtcoTargetId = '';
+          item.gtcoUnitKg = '';
+          item.gtcoWeighedNetQty = '';
+          item.gtcoWeighedRate = '';
+          item.gtcoSyncId = '';
+          item.gtcoSyncedBillNo = '';
+          renderItemsTable();
+          showToast('Cleared GTCO stock link from row.');
+        }
+        return;
+      }
+
       const pickBtn = event.target.closest('.btn-pick-row');
       if (pickBtn) {
         const tr = pickBtn.closest('tr[data-row-id]');

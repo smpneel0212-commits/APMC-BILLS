@@ -707,7 +707,10 @@ input.readonly-num {
 }
 
 .lot-tag-inline {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
   margin-top: 4px;
   font-size: 10.5px;
   font-weight: 700;
@@ -716,6 +719,35 @@ input.readonly-num {
   border: 1px solid #bfdbfe;
   padding: 1px 6px;
   border-radius: 4px;
+}
+
+.lot-tag-inline.lot-tag-synced {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.lot-tag-inline.lot-tag-manual {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+  font-weight: 600;
+}
+
+.btn-unlink-lot {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.7;
+}
+
+.btn-unlink-lot:hover {
+  opacity: 1;
 }
 
 .gtco-qty-variance {
@@ -1482,6 +1514,28 @@ input.readonly-num {
 
 .gtco-stock-row:hover {
   background: #eff6ff;
+}
+
+.gtco-stock-row.gtco-row-selected {
+  background: #dbeafe;
+}
+
+.gtco-in-bill-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.gtco-select-chk {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--active-firm-color);
+  cursor: pointer;
 }
 
 .gtco-lot-badge {

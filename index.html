@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>APMC Billing Portal | Tax-Paid &amp; Unpaid Bills</title>
-  <link rel="stylesheet" href="style.css?v=6.3">
+  <link rel="stylesheet" href="style.css?v=6.4">
   <script src="sync-engine.js?v=6.1" defer></script>
-  <script src="script.js?v=6.3" defer></script>
+  <script src="script.js?v=6.4" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -640,7 +640,7 @@
         <div class="modal-header">
           <div>
             <h3 id="gtco-stock-title">&#128230; Select Stock from GTCO Stock Tracker</h3>
-            <small class="modal-subtitle" id="gtco-target-row-label">Click any stock row to auto-fill Farmer, Commodity, Bags &amp; Net Qty</small>
+            <small class="modal-subtitle" id="gtco-target-row-label">Click any stock row for single pick, or tick multiple lots to add Sl.No. 1, 2, 3 together</small>
           </div>
           <div class="modal-header-actions">
             <button type="button" class="btn btn-stock btn-sm" id="btn-pick-in-gtco-window" title="Open GTCO Stock Tracker to view and select stock directly">
@@ -683,6 +683,9 @@
             <table class="data-table gtco-stock-table" id="gtco-stock-table">
               <thead>
                 <tr>
+                  <th class="center-col" style="width: 38px;">
+                    <input type="checkbox" id="gtco-select-all-visible" title="Select all visible lots">
+                  </th>
                   <th>Lot ID</th>
                   <th>Farmer / Source</th>
                   <th>Product / Commodity</th>
@@ -713,6 +716,7 @@
         <div class="modal-footer">
           <span class="safety-label" id="gtco-sync-key-info">Synced via shared browser storage (<code>gtco_stock_tracker_v6</code>)</span>
           <div class="modal-footer-right">
+            <button type="button" class="btn btn-primary btn-sm hidden" id="btn-add-selected-gtco">Add Selected Lots (0)</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-import-gtco-json">Import GTCO JSON</button>
             <input type="file" id="gtco-json-input" accept=".json,application/json" class="hidden">
             <button type="button" class="btn btn-outline" data-close-modal="modal-gtco-stock">Close</button>
